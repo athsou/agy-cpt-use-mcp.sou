@@ -5,9 +5,9 @@ version: "6.3.0"
 date-released: "2026-12-05"
 license: "MIT"
 url: "https://sou.io.vn"
-repository-code: "https://github.com/dtsou100/agy-cpt-use-mcp.sou"
+repository-code: "https://github.com/athsou/agy-cpt-use-mcp.sou"
 authors:
-  - alias: "dtsou100"
+  - alias: "athsou"
     name: "Sou"
     website: "https://sou.io.vn"
 keywords:

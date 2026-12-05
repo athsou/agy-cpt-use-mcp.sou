@@ -16,7 +16,7 @@ First public open-source release of **`agy-cpt-use-mcp.sou`** — a pure-stdio W
 ## Quick Setup
 
 ```powershell
-git clone https://github.com/dtsou100/agy-cpt-use-mcp.sou.git
+git clone https://github.com/athsou/agy-cpt-use-mcp.sou.git
 cd agy-cpt-use-mcp.sou
 python -m venv .venv
 .venv\Scripts\Activate.ps1
@@ -37,4 +37,4 @@ Then open `chrome://extensions` -> enable **Developer mode** -> **Load unpacked*
 - `tests/test_computer_use.py --ci`: **11/11** passed
 - `tests/test_computer_use.py` (local Windows desktop suite): **20/20** non-Playwright checks passed (Playwright DOM check skips cleanly unless `playwright install chromium` is run)
 
-— **Sou** (`@dtsou100` · https://sou.io.vn)
+— **Sou** (`@athsou` · https://sou.io.vn)

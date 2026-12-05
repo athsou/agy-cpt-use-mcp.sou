@@ -25,7 +25,7 @@ agy-cpt-use-mcp.sou/
 ## Development Setup (Windows 10/11)
 
 ```powershell
-git clone https://github.com/dtsou100/agy-cpt-use-mcp.sou.git
+git clone https://github.com/athsou/agy-cpt-use-mcp.sou.git
 cd agy-cpt-use-mcp.sou
 python -m venv .venv
 .venv\Scripts\Activate.ps1

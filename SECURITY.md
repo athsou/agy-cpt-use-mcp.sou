@@ -43,5 +43,5 @@
 If you discover a security issue (for example, local privilege leakage, Chrome Bridge token exposure, or unintended bypass of sensitivity guards):
 
 - **Do not** open a public GitHub issue with exploit details.
-- Report it privately via [GitHub Security Advisories](https://github.com/dtsou100/agy-cpt-use-mcp.sou/security/advisories/new) or contact the maintainer directly on GitHub (`@dtsou100`).
+- Report it privately via [GitHub Security Advisories](https://github.com/athsou/agy-cpt-use-mcp.sou/security/advisories/new) or contact the maintainer directly on GitHub (`@athsou`).
 - Include reproduction steps, Windows version, Python version, and affected module(s).

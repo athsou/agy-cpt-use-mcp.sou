@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
 authors = [
-  { name = "Sou (@dtsou100)" },
+  { name = "Sou (@athsou)" },
 ]
 keywords = [
   "mcp",
@@ -50,6 +50,6 @@ dependencies = [
 cdp = ["playwright>=1.45.0"]
 
 [project.urls]
-Homepage = "https://github.com/dtsou100/agy-cpt-use-mcp.sou"
-Repository = "https://github.com/dtsou100/agy-cpt-use-mcp.sou"
-Issues = "https://github.com/dtsou100/agy-cpt-use-mcp.sou/issues"
+Homepage = "https://github.com/athsou/agy-cpt-use-mcp.sou"
+Repository = "https://github.com/athsou/agy-cpt-use-mcp.sou"
+Issues = "https://github.com/athsou/agy-cpt-use-mcp.sou/issues"

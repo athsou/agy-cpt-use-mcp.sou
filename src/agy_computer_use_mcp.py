@@ -5333,8 +5333,8 @@ def main() -> None:
         print(
             f"agy-cpt-use-mcp.sou v{SERVER_VERSION}\n"
             "32 MCP Tools · Windows UIA CacheRequest · ~20ms WinRT OCR · Agy Chrome Bridge MV3\n"
-            "Crafted by Sou (@dtsou100) · https://sou.io.vn\n"
-            "https://github.com/dtsou100/agy-cpt-use-mcp.sou"
+            "Crafted by Sou (@athsou) · https://sou.io.vn\n"
+            "https://github.com/athsou/agy-cpt-use-mcp.sou"
         )
         return
     # errors='replace': a stray invalid byte must not end the read loop

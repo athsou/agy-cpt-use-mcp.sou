@@ -17,8 +17,8 @@
   <a href="https://sou.io.vn">
     <img src="https://img.shields.io/badge/Crafted%20by-Sou%20%C2%B7%20sou.io.vn-F59E0B?style=for-the-badge&labelColor=0D1422" alt="Crafted by Sou" />
   </a>
-  <a href="https://github.com/dtsou100/agy-cpt-use-mcp.sou/actions/workflows/test.yml">
-    <img src="https://img.shields.io/github/actions/workflow/status/dtsou100/agy-cpt-use-mcp.sou/test.yml?branch=main&style=for-the-badge&label=CI&labelColor=0D1422" alt="Windows CI" />
+  <a href="https://github.com/athsou/agy-cpt-use-mcp.sou/actions/workflows/test.yml">
+    <img src="https://img.shields.io/github/actions/workflow/status/athsou/agy-cpt-use-mcp.sou/test.yml?branch=main&style=for-the-badge&label=CI&labelColor=0D1422" alt="Windows CI" />
   </a>
 </p>
 
@@ -101,7 +101,7 @@ Most browser MCP servers force an ugly trade-off: either spawn a fresh, logged-o
 Requires **Windows 10/11** and **Python 3.10+**.
 
 ```powershell
-git clone https://github.com/dtsou100/agy-cpt-use-mcp.sou.git
+git clone https://github.com/athsou/agy-cpt-use-mcp.sou.git
 cd agy-cpt-use-mcp.sou
 python -m venv .venv
 .venv\Scripts\Activate.ps1
@@ -330,13 +330,13 @@ python tests/test_computer_use.py
 
 ## License
 
-Licensed under the [MIT License](LICENSE) — Copyright (c) 2026 Sou (`@dtsou100`).
+Licensed under the [MIT License](LICENSE) — Copyright (c) 2026 Sou (`@athsou`).
 
 ---
 
 <div align="center">
 
-### Crafted by **Sou** ([@dtsou100](https://github.com/dtsou100)) · [sou.io.vn](https://sou.io.vn)
+### Crafted by **Sou** ([@athsou](https://github.com/athsou)) · [sou.io.vn](https://sou.io.vn)
 
 If `agy-cpt-use-mcp.sou` saved you hours of brittle UI scripting, consider giving the repo a ⭐ **Star** or citing it via [`CITATION.cff`](CITATION.cff)!
 

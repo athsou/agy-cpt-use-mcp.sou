@@ -15,7 +15,7 @@ Windows Native Desktop, Canvas & Logged-In Chrome MCP Server (32 tools: UIA Cach
 ### Website URL
 
 ```text
-https://github.com/dtsou100/agy-cpt-use-mcp.sou#readme
+https://github.com/athsou/agy-cpt-use-mcp.sou#readme
 ```
 
 ### Topics (12 tags)
@@ -80,7 +80,7 @@ Khi UIA trả 0 phần tử, `capture_window` tự kẻ lưới 3 tầng (`100px
 `macro(start)` -> làm một lần -> `macro(stop, params=...)` -> `macro(play)` phát lại không qua LLM, hoặc `export_python` ra script sửa tay. Mọi ô nhập mật khẩu tự động bị che thành `{{password}}`, tuyệt đối không lưu ra ổ cứng.
 
 🔗 **GitHub (MIT License — 32 tools, test suite đầy đủ):**
-https://github.com/dtsou100/agy-cpt-use-mcp.sou
+https://github.com/athsou/agy-cpt-use-mcp.sou
 
 Anh em dev kéo về cắm thử vào Claude Desktop / Cursor / Antigravity xem có mượt không, cho mình xin 1 ⭐ hoặc góp ý PR nếu thấy chỗ nào tối ưu thêm được nhé!
 ```
@@ -92,7 +92,7 @@ Anh em dev kéo về cắm thử vào Claude Desktop / Cursor / Antigravity xem 
 ```markdown
 # Tự xây dựng Computer-Use MCP Server thực chiến trên Windows: UIA CacheRequest, WinRT OCR ~20ms, Chrome MV3 Bridge và lá chắn chống AI cướp chuột
 
-> Mã nguồn mở (MIT): https://github.com/dtsou100/agy-cpt-use-mcp.sou
+> Mã nguồn mở (MIT): https://github.com/athsou/agy-cpt-use-mcp.sou
 
 Khi mới dùng thử các agent điều khiển máy tính (Computer Use), phần lớn mọi người đều trải qua một cảm giác giống nhau: demo nhìn rất ngầu, nhưng bật lên chạy công việc hằng ngày trên Windows thì vướng đủ thứ: AI nhảy đè lên cuộc gọi Google Meet, mở Chrome lên lại bắt đăng nhập lại từ đầu, gõ tiếng Việt qua UniKey thì dính chữ, còn màn hình laptop scale 150% thì click hụt liên tục.
 
@@ -123,7 +123,7 @@ Một trình điều khiển desktop an toàn không chỉ có nút tắt trên 
 
 ---
 Mời bạn tham khảo toàn bộ mã nguồn (MIT) và tài liệu cài đặt trong 60 giây tại:
-👉 **https://github.com/dtsou100/agy-cpt-use-mcp.sou**
+👉 **https://github.com/athsou/agy-cpt-use-mcp.sou**
 ```
 
 ---
@@ -146,7 +146,7 @@ Most computer-use MCP servers on Windows fall apart the moment you try using the
 
 So I packaged and open-sourced **`agy-cpt-use-mcp.sou`** (v6.3.0, MIT) — a standalone pure-stdio JSON-RPC 2.0 MCP server in Python (**32 tools**, 31 universal for Claude Desktop / Cursor / Windsurf / any MCP host, plus `app_browser` for Antigravity IDE).
 
-Repo: **https://github.com/dtsou100/agy-cpt-use-mcp.sou**
+Repo: **https://github.com/athsou/agy-cpt-use-mcp.sou**
 
 ### What makes it different under the hood:
 1. **Bundled `Agy Chrome Bridge` — Zero Mouse Hijack, Zero Tab Stealing (`chrome_browser`):**
@@ -174,7 +174,7 @@ They click over your calls, lose your Chrome logins, mangle IME typing, and drif
 
 Today I'm open-sourcing **agy-cpt-use-mcp.sou** (v6.3.0, MIT) — a 32-tool native Windows & Logged-In Chrome MCP Server. 🧵👇
 
-🔗 https://github.com/dtsou100/agy-cpt-use-mcp.sou
+🔗 https://github.com/athsou/agy-cpt-use-mcp.sou
 
 2/7
 🌐 **Bundled `Agy Chrome Bridge`: Zero Mouse Hijack, Zero Tab Stealing (`chrome_browser`)**
@@ -209,7 +209,7 @@ Record a workflow once with `macro(start)`, turn literals into `{{params}}` (pas
 7/7
 Works out of the box with Claude Desktop, Cursor, Windsurf, and Antigravity (31 universal MCP tools + `app_browser` bonus for Antigravity IDE).
 
-⭐ Star or clone it here: https://github.com/dtsou100/agy-cpt-use-mcp.sou
+⭐ Star or clone it here: https://github.com/athsou/agy-cpt-use-mcp.sou
 ```
 
 ---
@@ -221,7 +221,7 @@ Works out of the box with Claude Desktop, Cursor, Windsurf, and Antigravity (31 
 ```text
 Title: Show HN: Agy-cpt-use-mcp.sou – Windows Desktop and Logged-In Chrome MCP Server
 
-Repo: https://github.com/dtsou100/agy-cpt-use-mcp.sou
+Repo: https://github.com/athsou/agy-cpt-use-mcp.sou
 
 Hi HN, I built and open-sourced a pure-stdio Python MCP server (32 tools, MIT) for Windows 10/11 desktop and browser automation that tries to solve the practical failure modes of running AI agents on a personal daily-driver PC:
 
@@ -247,7 +247,7 @@ Most desktop AI automation demos fall apart on a real machine: they interrupt ac
 • **Zero-Token Replay:** Record-once parameterized JSON macros (with `{{password}}` auto-redaction) and Python script export.
 
 Explore the codebase, architecture diagram, and 60-second setup guide on GitHub:
-https://github.com/dtsou100/agy-cpt-use-mcp.sou
+https://github.com/athsou/agy-cpt-use-mcp.sou
 
 #OpenSource #MCP #AI #Automation #WindowsDev #Python
 ```
