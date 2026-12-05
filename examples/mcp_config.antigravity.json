@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "agy-computer-use": {
+      "command": "python",
+      "args": [
+        "C:/path/to/agy-cpt-use-mcp.sou/src/agy_computer_use_mcp.py"
+      ]
+    }
+  }
+}

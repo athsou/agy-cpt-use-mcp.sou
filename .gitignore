@@ -1,0 +1,32 @@
+# Byte-compiled / Python artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.Python
+build/
+dist/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Test & coverage caches
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Runtime logs & local cache
+*.log
+*.tmp
+
+# Machine-generated Chrome Bridge native host files (created by chrome-bridge/install.py)
+chrome-bridge/host/agy.chrome.bridge.json
+chrome-bridge/host/agy_chrome_host.bat
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

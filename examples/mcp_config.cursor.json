@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "agy-computer-use": {
+      "command": "C:/path/to/.venv/Scripts/python.exe",
+      "args": [
+        "C:/path/to/agy-cpt-use-mcp.sou/src/agy_computer_use_mcp.py"
+      ],
+      "env": {
+        "AGY_CU_PRESENCE_MS": "2500"
+      }
+    }
+  }
+}

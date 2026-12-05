@@ -1,0 +1,250 @@
+# Launch & Promotion Kit — `agy-cpt-use-mcp.sou`
+
+Ready-to-publish promotional copy, GitHub metadata, and technical storytelling assets across Vietnamese and global developer communities. Every technical claim below matches the actual `v6.3.0` codebase.
+
+---
+
+## 1. GitHub Repository Settings (Do This Right After Pushing)
+
+### About Description (149 chars — fits GitHub's 160-char limit cleanly)
+
+```text
+Windows Native Desktop, Canvas & Logged-In Chrome MCP Server (32 tools: UIA CacheRequest, ~20ms WinRT OCR, MV3 Chrome Bridge, ESC guard & macros)
+```
+
+### Website URL
+
+```text
+https://github.com/dtsou100/agy-cpt-use-mcp.sou#readme
+```
+
+### Topics (12 tags)
+
+```text
+mcp, model-context-protocol, computer-use, windows-automation, ui-automation, chrome-extension, ocr, claude-desktop, cursor, windsurf, python, desktop-automation
+```
+
+### Social Preview Image (`Settings -> General -> Social preview`)
+
+GitHub recommends `1280x640` PNG/JPG for link unfurls on Facebook, X, LinkedIn, and Discord. You can render `assets/banner.svg` to PNG (`1280x640`) or take a clean dark-mode screenshot of the cyan overlay + Chrome Bridge running side-by-side.
+
+### High-Impact Demo GIF Checklist (Optional boost before posting)
+
+Recording 2–3 short 10-second GIFs and dropping them under `assets/` dramatically boosts GitHub Star conversion:
+1. **GIF 1 (The Hook):** AI opening a background `[AGENT_WIN]` Chrome tab in your logged-in Chrome while you keep moving your mouse freely over a `[CALLING]` window.
+2. **GIF 2 (Canvas/Game OCR):** `capture_window(include_grid=true)` + `ocr_region` returning `"Button" @(cx, cy)` and clicking in 1 turn, then pressing `ESC` to stop instantly.
+3. **GIF 3 (Zero-Token Macro):** `macro(start)` -> `macro(stop)` -> `macro(export_python)` showing `{{password}}` auto-redacted.
+
+---
+
+## 2. Vietnamese — Facebook / J2TEAM Community / AI Dev Groups
+
+> **Best groups:** J2TEAM Community, Nghiện Code / Việt Nam AI Builders, Claude / Cursor / MCP Vietnam.
+> **Tip:** Attach a short demo video/GIF or screenshot of `assets/banner.svg` + Chrome Bridge running in a background window.
+
+```markdown
+Mình vừa open-source bộ MCP Server điều khiển máy tính Windows & Chrome "chạy thực chiến" mà mình tự build và mài giũa suốt thời gian qua: **agy-cpt-use-mcp.sou (v6.3.0)** — MIT License, dùng được luôn cho **Claude Desktop, Cursor, Windsurf, Antigravity** hay bất kỳ MCP client chuẩn stdio nào.
+
+Trước đây dùng mấy tool Computer Use thuần chụp ảnh mình rất ức chế vì 6 bệnh kinh điển:
+❌ Đang họp Meet/Zalo/nhắn tin mà AI tự nhảy vào cướp chuột, click đè lên màn hình
+❌ Mở Chrome qua Playwright là ra profile trắng tinh, mất sạch login Gmail/cổng dịch vụ công/hệ thống nội bộ
+❌ Gõ tiếng Việt qua UniKey/EVKey toàn bị Telex sửa thành chữ lỗi trong app/game DirectX (`oo -> ô`, `w -> ư`)
+❌ Màn hình laptop scale 125%/150% hay bị lệch viền đen `PrintWindow`, click trượt tọa độ
+❌ Gặp app Canvas/Game không có UIA là cứ chụp ảnh -> chờ AI đọc -> click -> chụp tiếp, 20 thao tác mất nửa tiếng
+❌ Quy trình lặp đi lặp lại mỗi ngày nhưng lần nào cũng đốt token chạy lại từ đầu
+
+Và đây là **6 điểm ăn tiền** của **agy-cpt-use-mcp.sou** (32 MCP tools, thuần Python stdio JSON-RPC 2.0):
+
+1️⃣ **Điều khiển Chrome/Edge ĐANG ĐĂNG NHẬP SẴN không đụng chuột:**
+Đi kèm `Agy Chrome Bridge` (Extension MV3 + Native Messaging Host `127.0.0.1`). AI thao tác DOM, shadow DOM, OOPIF iframe, upload file, bắt log console/network ngay trong tab nền của Chrome thật của bạn — không cần mở cổng debug, không cướp chuột bàn phím.
+
+2️⃣ **Lá chắn bảo vệ người dùng thật (Human-First Guardrails):**
+Server tự gắn nhãn ngữ cảnh `[CALLING]` (Meet/Zoom/Teams/Zalo call), `[BANKING]`, `[PRIVATE_CHAT]`, `[AUDIBLE]`, `[ADMIN]`, `[USER_BUSY]` (đo `GetLastInputInfo`).
+- Có cuộc gọi/nhạc/chat riêng tư? AI tự tách sang cửa sổ nền riêng `[AGENT_WIN]`, cấm tiệt việc nhảy vào màn hình chính của bạn.
+- Nếu muốn AI tự chạy ở một app phụ trong lúc bạn đang call? Có cơ chế `allow_while_calling=true` khóa phạm vi duy nhất vào đúng `HWND` đó.
+- Kèm khung viền cyan xuyên chuột (`start_overlay`) + **ngắt khẩn cấp phím `ESC` < 50ms** nhả toàn bộ phím ngay lập tức.
+
+3️⃣ **Windows UIA siêu tốc qua `IUIAutomation CacheRequest`:**
+Đọc cây phần tử UIA chỉ bằng 1 lần IPC cho mỗi node thay vì gọi từng thuộc tính, đánh số `#1, #2...` để AI click/điền form chuẩn xác, hỗ trợ `invoke_only=true` bấm ngầm không giật focus.
+
+4️⃣ **Trị triệt để UniKey/EVKey & DPI Scale 125%/150%:**
+`type_text` tự nhận biết bộ gõ tiếng Việt để dán khôi phục clipboard gốc, hoặc dùng `method="unicode"` (`KEYEVENTF_UNICODE`) + `clear_backspaces` xuyên qua hook Telex vào thẳng game/DirectX. Chụp ảnh tự cắt viền đen DPI của `PrintWindow` và tự quy đổi tọa độ ảnh `shot_id` theo vị trí cửa sổ live mới nhất.
+
+5️⃣ **WinRT OCR cục bộ (~20ms) + Lưới 3 tầng cho Canvas/Game:**
+Khi UIA trả 0 phần tử, `capture_window` tự kẻ lưới 3 tầng (`100px`/`50px`/`25px`) + gọi worker `Windows.Media.Ocr` chạy sẵn ở local, trả thẳng chữ + tọa độ `@(cx, cy)` ngay trong text response để bước sau click luôn, không tốn thêm lượt đọc ảnh. Kèm `desktop_batch` (gộp 25 bước/1 call) và `BatchSession` Python cho tác vụ lặp hàng chục mục trong vài chục giây.
+
+6️⃣ **Macro 0-Token + Tự ẩn mật khẩu:**
+`macro(start)` -> làm một lần -> `macro(stop, params=...)` -> `macro(play)` phát lại không qua LLM, hoặc `export_python` ra script sửa tay. Mọi ô nhập mật khẩu tự động bị che thành `{{password}}`, tuyệt đối không lưu ra ổ cứng.
+
+🔗 **GitHub (MIT License — 32 tools, test suite đầy đủ):**
+https://github.com/dtsou100/agy-cpt-use-mcp.sou
+
+Anh em dev kéo về cắm thử vào Claude Desktop / Cursor / Antigravity xem có mượt không, cho mình xin 1 ⭐ hoặc góp ý PR nếu thấy chỗ nào tối ưu thêm được nhé!
+```
+
+---
+
+## 3. Vietnamese — Viblo / Technical Blog Post
+
+```markdown
+# Tự xây dựng Computer-Use MCP Server thực chiến trên Windows: UIA CacheRequest, WinRT OCR ~20ms, Chrome MV3 Bridge và lá chắn chống AI cướp chuột
+
+> Mã nguồn mở (MIT): https://github.com/dtsou100/agy-cpt-use-mcp.sou
+
+Khi mới dùng thử các agent điều khiển máy tính (Computer Use), phần lớn mọi người đều trải qua một cảm giác giống nhau: demo nhìn rất ngầu, nhưng bật lên chạy công việc hằng ngày trên Windows thì vướng đủ thứ: AI nhảy đè lên cuộc gọi Google Meet, mở Chrome lên lại bắt đăng nhập lại từ đầu, gõ tiếng Việt qua UniKey thì dính chữ, còn màn hình laptop scale 150% thì click hụt liên tục.
+
+Thay vì viết một wrapper mỏng quanh `pyautogui`, mình thiết kế **agy-cpt-use-mcp.sou** (v6.3.0, 32 MCP tools) từ gốc rễ kiến trúc Windows Win32 + Browser MV3 để giải quyết đúng các nút thắt đó. Dưới đây là 5 bài toán kỹ thuật cốt lõi trong repo:
+
+### 1. Giảm chi phí đọc UI Desktop bằng `IUIAutomation CacheRequest`
+Các thư viện UIA thông thường truy vấn từng thuộc tính (`Name`, `ControlType`, `BoundingRectangle`, `AutomationId`...) qua nhiều lần gọi COM/IPC cho mỗi phần tử. Trong `src/cu_helpers.py`, hàm `walk_ui_cached` dùng `CreateCacheRequest()` để gom toàn bộ thuộc tính vào một lần IPC duy nhất, kết hợp `TreeScope_Subtree` và `RawView` có kiểm soát, giúp danh sách `#ref` cho `observe()` phản hồi nhanh kể cả với cửa sổ nhiều control hoặc Electron/Chromium đã đánh thức accessibility qua `WM_GETOBJECT`.
+
+### 2. Điều khiển Chrome ĐANG ĐĂNG NHẬP SẴN qua MV3 Extension + Native Messaging
+Playwright mặc định mở một trình duyệt tách biệt không có cookie. Còn bật `--remote-debugging-port` lên profile chính thì vừa bất tiện vừa lộ cổng debug.
+`chrome-bridge/` chọn kiến trúc 2 lớp:
+- **MV3 Extension (`extension/background.js`):** Dùng `chrome.debugger` gắn trực tiếp vào tab nền, hỗ trợ **OOPIF (cross-origin iframes)**, **open shadow DOM**, input chuẩn **React** (`REACT_SET_VALUE_JS`), chụp ảnh `full_page` hoặc SoM `[#N]`, ghi vòng đệm console/network, và tự khôi phục danh sách tab qua `syncAttachedFromTargets` + `chrome.storage.session` khi Service Worker của MV3 bị ngủ đông.
+- **Native Messaging Host (`host/agy_chrome_host.py`):** Mở server TCP cục bộ chỉ lắng nghe `127.0.0.1` kèm token ngẫu nhiên theo phiên.
+
+### 3. Bảo vệ người dùng đang làm việc (`[CALLING]`, `[BANKING]`, `[USER_BUSY]`, `ESC <50ms`)
+Một trình điều khiển desktop an toàn không chỉ có nút tắt trên UI:
+- `GetLastInputInfo` (đã loại trừ chính khoảng thời gian `SendInput` của tool qua `_SELF_INPUT_SPAN` có xử lý tràn 32-bit `GetTickCount64`) để nhận biết khi nào tay người dùng thật vừa chạm chuột/phím (`[USER_BUSY]`).
+- Phân loại tự động cả cửa sổ desktop lẫn tab Chrome (`[CALLING]`, `[BANKING]`, `[PRIVATE_CHAT]`, `[EMAIL]`, `[AUDIBLE]`, `[ADMIN]` UIPI). Nếu phát hiện tab gọi điện/ngân hàng/nhạc đang chạy, `chrome_browser(open)` tự mở một cửa sổ Chrome nền tách biệt (`[AGENT_WIN]`).
+- `agy_screen_overlay.py` vẽ khung cyan click-through (`WS_EX_TRANSPARENT | WS_EX_LAYERED`) và theo dõi phím `ESC` vật lý để ngắt mọi chuỗi thao tác trong chưa đầy 50ms.
+
+### 4. Khử lỗi DPI 125%/150% và biến OCR cục bộ thành tọa độ click ngay
+- `detect_printwindow_dpi_pad` phát hiện phần đệm đen bên phải/dưới khi `PrintWindow` chụp cửa sổ ở DPI scale khác 100% và kéo khớp lại đúng kích thước vật lý `dwm_window_bounds`.
+- Khi UIA trả 0 phần tử (Canvas/Game/DirectX), `capture_window` kẻ lưới 3 tầng (`100px` / `50px` / `25px`) và có thể gọi thẳng persistent PowerShell worker dùng `Windows.Media.Ocr` (`~20ms`) để trả về `"Text" @(cx, cy)` ngay trong nội dung text của response.
+- Với tác vụ lặp `>= 5` bước trên Canvas/Game, `cu_batch_runner.BatchSession` cho phép chạy kịch bản cục bộ khóa chặt đúng `HWND` mục tiêu (tự dừng ngay nếu người dùng bấm sang cửa sổ khác) thay vì tốn 20–30 phút qua LLM từng bước.
+
+### 5. Macro tham số hóa & che mật khẩu tự động
+`macro(start)` ghi nhận thao tác (tự phân giải `#ref` sang selector/automation ID bền vững) -> `macro(stop, params=...)` tham số hóa biến `{{param}}`, tự ẩn mọi ô mật khẩu thành `{{password}}` -> `macro(play)` hoặc `macro(export_python)` sinh thẳng mã Python tái sử dụng.
+
+---
+Mời bạn tham khảo toàn bộ mã nguồn (MIT) và tài liệu cài đặt trong 60 giây tại:
+👉 **https://github.com/dtsou100/agy-cpt-use-mcp.sou**
+```
+
+---
+
+## 4. English — Reddit (`r/LocalLLaMA`, `r/ClaudeAI`, `r/mcp`)
+
+### Title Options
+- **Option A (`r/mcp` / `r/ClaudeAI`):** `I open-sourced a Windows Desktop + Logged-In Chrome MCP Server (32 tools: UIA CacheRequest, ~20ms WinRT OCR, MV3 Chrome Bridge & ESC safety guard)`
+- **Option B (`r/LocalLLaMA`):** `Built a local-first Windows Computer Use MCP server that doesn't hijack your calls/chats, keeps your real Chrome logins, and avoids UniKey/DPI drift`
+
+### Body
+
+```markdown
+Most computer-use MCP servers on Windows fall apart the moment you try using them on your actual daily machine:
+- They click right over your Zoom/Meet call or personal chat when you're actively working.
+- Browser automation launches a blank logged-out Chromium window instead of your real authenticated Chrome tabs.
+- Typing into DirectX/game inputs or through IMEs (like Vietnamese UniKey Telex) mangles text.
+- `125%`/`150%` Windows DPI scaling causes `PrintWindow` black padding and coordinate drift.
+- Canvas/game UIs with 0 UIA controls force dozens of slow screenshot round-trips.
+
+So I packaged and open-sourced **`agy-cpt-use-mcp.sou`** (v6.3.0, MIT) — a standalone pure-stdio JSON-RPC 2.0 MCP server in Python (**32 tools**, 31 universal for Claude Desktop / Cursor / Windsurf / any MCP host, plus `app_browser` for Antigravity IDE).
+
+Repo: **https://github.com/dtsou100/agy-cpt-use-mcp.sou**
+
+### What makes it different under the hood:
+1. **Your Real Logged-In Chrome in Background Tabs (`chrome_browser`):**
+   Uses a lightweight local MV3 extension + `127.0.0.1` token-authenticated native messaging host (`chrome-bridge/`). Supports OOPIF cross-origin iframes, open shadow DOM, React-controlled inputs, `full_page` / Set-of-Mark (`[#N]`) screenshots, network/console log ring buffers, and MV3 service-worker state recovery — without stealing your physical mouse or keyboard.
+2. **Human-First Safety & Privacy Isolation:**
+   Automatically detects and tags `[CALLING]`, `[BANKING]`, `[PRIVATE_CHAT]`, `[AUDIBLE]`, `[EMAIL]`, `[ADMIN]` (UIPI), and `[USER_BUSY]` (via `GetLastInputInfo` excluding self-injected input). If a call/chat/banking tab is open, `chrome_browser(open)` isolates automation into a separate background `[AGENT_WIN]`. Pressing physical `ESC` aborts any action/batch within `<50ms` and releases held keys, paired with a click-through cyan monitor overlay.
+3. **Fast Win32 UIA (`CacheRequest`) + Local WinRT OCR (`~20ms`):**
+   `observe()` walks UIA trees with `IUIAutomation CacheRequest` (1 IPC per element instead of ~7) and wakes Chromium accessibility via `WM_GETOBJECT`. On canvas/custom UIs with 0 UIA elements, `capture_window` auto-fixes `PrintWindow` DPI padding, draws a 3-tier pixel grid (`100px`/`50px`/`25px`), tracks live post-focus `HWND` bounds via `shot_id`, and runs a persistent local `Windows.Media.Ocr` worker to return `"Label" @(cx, cy)` coords straight in text output (zero extra screenshot read turns).
+4. **IME / DirectX Typing + Local Batch & Zero-Token Macros:**
+   - `type_text` handles IME hooks cleanly (clipboard preservation + `KEYEVENTF_UNICODE` mode with `clear_backspaces` & `focus_delay_ms`).
+   - `desktop_batch` runs up to 25 steps in 1 call; `cu_batch_runner.BatchSession` handles `>=5` repetitive canvas steps locally with strict target-window locking.
+   - `macro` records desktop + browser steps once, parameterizes `{{vars}}`, auto-redacts passwords as `{{password}}`, and exports editable Python via `export_python`.
+
+Would love feedback from anyone building Windows agents or MCP clients!
+```
+
+---
+
+## 5. English — X (Twitter) Launch Thread
+
+```markdown
+1/7
+Most "Computer Use" agents break on a real Windows desktop.
+They click over your calls, lose your Chrome logins, mangle IME typing, and drift on 125%/150% DPI screens.
+
+Today I'm open-sourcing **agy-cpt-use-mcp.sou** (v6.3.0, MIT) — a 32-tool native Windows & Logged-In Chrome MCP Server. 🧵👇
+
+🔗 https://github.com/dtsou100/agy-cpt-use-mcp.sou
+
+2/7
+🌐 **Logged-in Chrome without mouse hijacking (`chrome_browser`)**
+Instead of spawning an empty Playwright browser, a tiny local MV3 extension + Native Messaging bridge lets your AI work in background tabs of *your real Chrome*:
+- OOPIF iframes & shadow DOM
+- React-safe input & file uploads
+- Console/network error logs
+- Zero mouse/keyboard stealing
+
+3/7
+🛡️ **Human-First Guardrails**
+Automation pauses for humans, not the other way around:
+- Auto-tags `[CALLING]`, `[BANKING]`, `[PRIVATE_CHAT]`, `[AUDIBLE]`, `[ADMIN]`, `[USER_BUSY]`
+- Isolates agent tabs into `[AGENT_WIN]` when you're on a call or watching video
+- Click-through cyan border + `<50ms` hardware `ESC` kill switch
+
+4/7
+⚡ **Fast UIA + ~20ms Local WinRT OCR**
+- `observe()` uses `IUIAutomation CacheRequest` (1 IPC/element instead of ~7)
+- Zero-UIA canvas/game UI? `capture_window` fixes `PrintWindow` DPI padding, draws a 3-tier `100/50/25px` grid, and runs local `Windows.Media.Ocr` returning `"Button" @(cx, cy)` right in text output.
+
+5/7
+⌨️ **Built for tricky inputs & speed**
+- Preserves clipboard text when bypassing IME/UniKey Telex hooks
+- `KEYEVENTF_UNICODE` mode for DirectX/game search inputs
+- `desktop_batch` (25 steps in 1 MCP call) + `cu_batch_runner.BatchSession` for local target-locked loops
+
+6/7
+🔁 **Zero-Token Macros (`record -> parameterize -> replay`)**
+Record a workflow once with `macro(start)`, turn literals into `{{params}}` (passwords auto-redacted as `{{password}}`), and replay deterministically — or run `macro(export_python)` to generate clean Python.
+
+7/7
+Works out of the box with Claude Desktop, Cursor, Windsurf, and Antigravity (31 universal MCP tools + `app_browser` bonus for Antigravity IDE).
+
+⭐ Star or clone it here: https://github.com/dtsou100/agy-cpt-use-mcp.sou
+```
+
+---
+
+## 6. English — Hacker News (`Show HN`) & LinkedIn
+
+### Show HN
+
+```text
+Title: Show HN: Agy-cpt-use-mcp.sou – Windows Desktop and Logged-In Chrome MCP Server
+
+Repo: https://github.com/dtsou100/agy-cpt-use-mcp.sou
+
+Hi HN, I built and open-sourced a pure-stdio Python MCP server (32 tools, MIT) for Windows 10/11 desktop and browser automation that tries to solve the practical failure modes of running AI agents on a personal daily-driver PC:
+
+1. Protecting active human sessions: uses GetLastInputInfo (subtracting self-injected SendInput windows) plus window/tab classification ([CALLING], [BANKING], [PRIVATE_CHAT], [AUDIBLE], [ADMIN]) to avoid interrupting calls, chats, or banking tabs, paired with a <50ms hardware ESC kill switch.
+2. Driving the user's actual logged-in Chrome/Edge in background tabs: uses a local MV3 extension (chrome.debugger + chrome.storage.session SW recovery) talking to a 127.0.0.1 token-authenticated Native Messaging host rather than spawning an unauthenticated debug browser.
+3. Handling non-UIA canvas/game surfaces and DPI scaling: fixes PrintWindow DPI black-border padding, attaches live post-focus HWND-tracking shot_ids, and runs a persistent local Windows.Media.Ocr worker (~20ms) returning text + @(cx, cy) directly in TextContent.
+4. Deterministic replay: records UIA + browser steps into parameterized JSON macros (redacting password fields as {{password}}) or exports standalone Python scripts.
+
+Happy to answer questions about Windows UIA CacheRequest, WinRT OCR over PowerShell stdio, or MV3 debugger isolation.
+```
+
+### LinkedIn Post
+
+```markdown
+Excited to open-source **agy-cpt-use-mcp.sou (v6.3.0)** — a native Windows Desktop & Logged-In Chrome MCP Server built for real-world daily workflows (MIT License).
+
+Most desktop AI automation demos fall apart on a real machine: they interrupt active video calls, lose browser logins, drift on scaled monitors, or burn LLM loops on repetitive UI steps.
+
+`agy-cpt-use-mcp.sou` brings 32 pure-stdio MCP tools compatible with Claude Desktop, Cursor, Windsurf, and Antigravity:
+• **Logged-In Chrome/Edge in Background Tabs:** Local MV3 Chrome Bridge (`127.0.0.1` token-authenticated native host) with OOPIF iframe, shadow DOM, and console/network inspection — zero mouse hijacking.
+• **Human-First Guardrails:** Auto-isolates `[CALLING]`, `[BANKING]`, `[PRIVATE_CHAT]`, and `[USER_BUSY]` contexts, plus a `<50ms` physical `ESC` abort and click-through cyan border overlay.
+• **Fast Win32 UIA & Local WinRT OCR:** `IUIAutomation CacheRequest` tree inspection + persistent `Windows.Media.Ocr` worker returning text and `@(cx, cy)` coordinates directly in tool output, plus automatic `PrintWindow` DPI-pad correction.
+• **Zero-Token Replay:** Record-once parameterized JSON macros (with `{{password}}` auto-redaction) and Python script export.
+
+Explore the codebase, architecture diagram, and 60-second setup guide on GitHub:
+https://github.com/dtsou100/agy-cpt-use-mcp.sou
+
+#OpenSource #MCP #AI #Automation #WindowsDev #Python
+```
