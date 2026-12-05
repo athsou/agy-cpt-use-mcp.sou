@@ -71,6 +71,17 @@ flowchart TB
 
 ---
 
+## Điểm sáng nổi bật: Extension `Agy Chrome Bridge` — Không chiếm chuột, không chiếm tab
+
+Đa số MCP điều khiển trình duyệt đều bắt bạn chọn một trong hai cực khó chịu: hoặc mở một Chromium trắng tinh chưa đăng nhập qua Playwright, hoặc click chiếm chuột đè thẳng lên tab bạn đang dùng. **`agy-cpt-use-mcp.sou` đóng gói sẵn trọn bộ extension MV3 [`Agy Chrome Bridge`](chrome-bridge/) + Native Messaging Host ngay trong repo** ([xem chi tiết tại `chrome-bridge/README.md`](chrome-bridge/README.md)):
+
+- **Không chiếm chuột, không chiếm bàn phím:** Mọi thao tác đọc DOM, click, gõ chữ, chọn dropdown, upload file, chụp ảnh hay soi console/network đều chạy ngầm qua `chrome.debugger` + cầu nối TCP `127.0.0.1` xác thực token (`agy_chrome_host.py`). Bạn vẫn rê chuột và gõ phím bình thường trên màn hình của mình.
+- **Không chiếm tab, không làm phiền cửa sổ chính:** AI không bao giờ tự giật tab `[USER_HERE]` bạn đang đọc/gõ. Khi máy đang có tab `[CALLING]`, `[AUDIBLE]`, `[PRIVATE_CHAT]` hoặc `[BANKING]` (hoặc truyền `new_window=true`), `chrome_browser(action="open")` tự mở hoặc tái sử dụng một cửa sổ Chrome nền tách biệt (`[AGENT_WIN]`, `focused: false`) và giữ nguyên focus cửa sổ của bạn — cửa sổ chính **không bị đẻ thêm tab lạ** và **không bị dính thanh thông báo `"started debugging this browser"`**.
+- **Tôn trọng `F12` DevTools & kích thước cửa sổ người dùng:** Extension từ chối chen ngang vào tab bạn đang mở sẵn `F12` DevTools, chặn đổi `viewport`/`device` trên tab thường (ngoài `[AGENT_WIN]`) trừ khi bạn truyền `force=true`, và thu hồi debugger gọn gàng khi gọi `action="done"` (kèm tự ngắt sau 120s rảnh).
+- **Giữ nguyên tài khoản thật + xử lý web hiện đại:** Dùng luôn phiên đăng nhập sẵn (Gmail, Zalo, Thuế điện tử, Cổng dịch vụ công, hệ thống nội bộ), xuyên qua `<iframe>`, **OOPIF** cross-origin, Shadow DOM, input React, và tự khôi phục trạng thái kết nối khi Service Worker MV3 ngủ đông (`syncAttachedFromTargets` + `chrome.storage.session`).
+
+---
+
 ## Cài đặt nhanh trong 60 giây
 
 ### 1. Clone repo & cài thư viện Python

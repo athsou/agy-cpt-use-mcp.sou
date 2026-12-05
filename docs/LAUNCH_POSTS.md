@@ -55,8 +55,11 @@ Trước đây dùng mấy tool Computer Use thuần chụp ảnh mình rất �
 
 Và đây là **6 điểm ăn tiền** của **agy-cpt-use-mcp.sou** (32 MCP tools, thuần Python stdio JSON-RPC 2.0):
 
-1️⃣ **Điều khiển Chrome/Edge ĐANG ĐĂNG NHẬP SẴN không đụng chuột:**
-Đi kèm `Agy Chrome Bridge` (Extension MV3 + Native Messaging Host `127.0.0.1`). AI thao tác DOM, shadow DOM, OOPIF iframe, upload file, bắt log console/network ngay trong tab nền của Chrome thật của bạn — không cần mở cổng debug, không cướp chuột bàn phím.
+1️⃣ **Extension `Agy Chrome Bridge` đóng gói sẵn — KHÔNG chiếm chuột, KHÔNG chiếm tab:**
+Repo đi kèm trọn bộ Extension MV3 + Native Messaging Host `127.0.0.1` (`chrome-bridge/`). AI thao tác DOM, shadow DOM, OOPIF iframe, upload file, bắt log console/network ngay trong **tab nền của Chrome/Edge thật đã đăng nhập sẵn** (Gmail, Zalo, Thuế điện tử, Dịch vụ công...):
+- **Không cướp chuột, không cướp bàn phím** — bạn vẫn gõ code/làm việc bình thường.
+- **Không chiếm tab đang xem (`[USER_HERE]`):** Nếu có tab gọi điện/nhạc/chat/ngân hàng, AI tự tách sang một cửa sổ nền riêng (`[AGENT_WIN]`, `focused: false`) và giữ nguyên focus cho bạn — cửa sổ chính **không bị chèn thêm tab lạ** và **không dính thanh banner debug**.
+- **Không chen ngang tab bạn đang bật `F12` DevTools**, khóa đổi `viewport` ngoài `[AGENT_WIN]`, và tự dọn sạch thanh debug khi xong (`done`).
 
 2️⃣ **Lá chắn bảo vệ người dùng thật (Human-First Guardrails):**
 Server tự gắn nhãn ngữ cảnh `[CALLING]` (Meet/Zoom/Teams/Zalo call), `[BANKING]`, `[PRIVATE_CHAT]`, `[AUDIBLE]`, `[ADMIN]`, `[USER_BUSY]` (đo `GetLastInputInfo`).
@@ -98,10 +101,10 @@ Thay vì viết một wrapper mỏng quanh `pyautogui`, mình thiết kế **agy
 ### 1. Giảm chi phí đọc UI Desktop bằng `IUIAutomation CacheRequest`
 Các thư viện UIA thông thường truy vấn từng thuộc tính (`Name`, `ControlType`, `BoundingRectangle`, `AutomationId`...) qua nhiều lần gọi COM/IPC cho mỗi phần tử. Trong `src/cu_helpers.py`, hàm `walk_ui_cached` dùng `CreateCacheRequest()` để gom toàn bộ thuộc tính vào một lần IPC duy nhất, kết hợp `TreeScope_Subtree` và `RawView` có kiểm soát, giúp danh sách `#ref` cho `observe()` phản hồi nhanh kể cả với cửa sổ nhiều control hoặc Electron/Chromium đã đánh thức accessibility qua `WM_GETOBJECT`.
 
-### 2. Điều khiển Chrome ĐANG ĐĂNG NHẬP SẴN qua MV3 Extension + Native Messaging
+### 2. Extension `Agy Chrome Bridge`: Không chiếm chuột, không chiếm tab, giữ nguyên Chrome đã đăng nhập
 Playwright mặc định mở một trình duyệt tách biệt không có cookie. Còn bật `--remote-debugging-port` lên profile chính thì vừa bất tiện vừa lộ cổng debug.
-`chrome-bridge/` chọn kiến trúc 2 lớp:
-- **MV3 Extension (`extension/background.js`):** Dùng `chrome.debugger` gắn trực tiếp vào tab nền, hỗ trợ **OOPIF (cross-origin iframes)**, **open shadow DOM**, input chuẩn **React** (`REACT_SET_VALUE_JS`), chụp ảnh `full_page` hoặc SoM `[#N]`, ghi vòng đệm console/network, và tự khôi phục danh sách tab qua `syncAttachedFromTargets` + `chrome.storage.session` khi Service Worker của MV3 bị ngủ đông.
+`chrome-bridge/` (đóng gói sẵn trong repo) chọn kiến trúc 2 lớp:
+- **MV3 Extension (`extension/background.js`):** Gắn `chrome.debugger` vào tab nền mà **không đụng tới chuột/bàn phím vật lý** và **không giật tab `[USER_HERE]` của người dùng**. Khi phát hiện tab gọi điện/âm thanh/chat/ngân hàng (hoặc `new_window=true`), bridge tạo cửa sổ nền tách biệt (`[AGENT_WIN]`, `focused: false` và trả focus về cửa sổ trước đó) để cửa sổ chính không bị thêm tab lạ hay dính banner debug; từ chối đè tab đang bật `F12` DevTools; hỗ trợ **OOPIF**, **open shadow DOM**, input **React** (`REACT_SET_VALUE_JS`), chụp ảnh `full_page` / SoM `[#N]`, vòng đệm console/network, và tự khôi phục trạng thái qua `syncAttachedFromTargets` + `chrome.storage.session` khi Service Worker MV3 ngủ đông.
 - **Native Messaging Host (`host/agy_chrome_host.py`):** Mở server TCP cục bộ chỉ lắng nghe `127.0.0.1` kèm token ngẫu nhiên theo phiên.
 
 ### 3. Bảo vệ người dùng đang làm việc (`[CALLING]`, `[BANKING]`, `[USER_BUSY]`, `ESC <50ms`)
@@ -146,8 +149,8 @@ So I packaged and open-sourced **`agy-cpt-use-mcp.sou`** (v6.3.0, MIT) — a sta
 Repo: **https://github.com/dtsou100/agy-cpt-use-mcp.sou**
 
 ### What makes it different under the hood:
-1. **Your Real Logged-In Chrome in Background Tabs (`chrome_browser`):**
-   Uses a lightweight local MV3 extension + `127.0.0.1` token-authenticated native messaging host (`chrome-bridge/`). Supports OOPIF cross-origin iframes, open shadow DOM, React-controlled inputs, `full_page` / Set-of-Mark (`[#N]`) screenshots, network/console log ring buffers, and MV3 service-worker state recovery — without stealing your physical mouse or keyboard.
+1. **Bundled `Agy Chrome Bridge` — Zero Mouse Hijack, Zero Tab Stealing (`chrome_browser`):**
+   Ships with a lightweight local MV3 extension + `127.0.0.1` token-authenticated native messaging host (`chrome-bridge/`). Your physical mouse and keyboard never get hijacked, your active `[USER_HERE]` and `F12` DevTools tabs are never touched, and whenever `[CALLING]`/`[AUDIBLE]`/`[PRIVATE_CHAT]`/`[BANKING]` tabs exist it isolates automation into a separate background `[AGENT_WIN]` window (`focused: false`, restoring focus to you) so your main window never gets stray tabs or Chrome's debugging banner. Still gives you full OOPIF iframe, open shadow DOM, React-safe input, `full_page`/SoM screenshots, console/network buffers, and MV3 service-worker recovery on your real authenticated sessions.
 2. **Human-First Safety & Privacy Isolation:**
    Automatically detects and tags `[CALLING]`, `[BANKING]`, `[PRIVATE_CHAT]`, `[AUDIBLE]`, `[EMAIL]`, `[ADMIN]` (UIPI), and `[USER_BUSY]` (via `GetLastInputInfo` excluding self-injected input). If a call/chat/banking tab is open, `chrome_browser(open)` isolates automation into a separate background `[AGENT_WIN]`. Pressing physical `ESC` aborts any action/batch within `<50ms` and releases held keys, paired with a click-through cyan monitor overlay.
 3. **Fast Win32 UIA (`CacheRequest`) + Local WinRT OCR (`~20ms`):**
@@ -174,12 +177,12 @@ Today I'm open-sourcing **agy-cpt-use-mcp.sou** (v6.3.0, MIT) — a 32-tool nati
 🔗 https://github.com/dtsou100/agy-cpt-use-mcp.sou
 
 2/7
-🌐 **Logged-in Chrome without mouse hijacking (`chrome_browser`)**
-Instead of spawning an empty Playwright browser, a tiny local MV3 extension + Native Messaging bridge lets your AI work in background tabs of *your real Chrome*:
-- OOPIF iframes & shadow DOM
-- React-safe input & file uploads
-- Console/network error logs
-- Zero mouse/keyboard stealing
+🌐 **Bundled `Agy Chrome Bridge`: Zero Mouse Hijack, Zero Tab Stealing (`chrome_browser`)**
+Instead of spawning a logged-out Playwright browser or stealing your cursor, our included MV3 extension + Native Host lets AI work in *your real logged-in Chrome*:
+- Zero mouse/keyboard capture
+- Never steals `[USER_HERE]` or `F12` DevTools tabs
+- Auto-isolates into a separate background `[AGENT_WIN]` (no stray tabs or debug banner on your main window!)
+- Full OOPIF iframes, shadow DOM, React inputs, console/network logs
 
 3/7
 🛡️ **Human-First Guardrails**
@@ -223,7 +226,7 @@ Repo: https://github.com/dtsou100/agy-cpt-use-mcp.sou
 Hi HN, I built and open-sourced a pure-stdio Python MCP server (32 tools, MIT) for Windows 10/11 desktop and browser automation that tries to solve the practical failure modes of running AI agents on a personal daily-driver PC:
 
 1. Protecting active human sessions: uses GetLastInputInfo (subtracting self-injected SendInput windows) plus window/tab classification ([CALLING], [BANKING], [PRIVATE_CHAT], [AUDIBLE], [ADMIN]) to avoid interrupting calls, chats, or banking tabs, paired with a <50ms hardware ESC kill switch.
-2. Driving the user's actual logged-in Chrome/Edge in background tabs: uses a local MV3 extension (chrome.debugger + chrome.storage.session SW recovery) talking to a 127.0.0.1 token-authenticated Native Messaging host rather than spawning an unauthenticated debug browser.
+2. Bundled Agy Chrome Bridge extension for zero-mouse, zero-tab-hijack browser control: ships an MV3 extension (chrome.debugger + chrome.storage.session SW recovery + OOPIF) and 127.0.0.1 token-authenticated Native Messaging host so the agent drives your real logged-in Chrome/Edge without touching your physical mouse/keyboard, never steals your active [USER_HERE] or F12 DevTools tabs, and isolates into a separate background [AGENT_WIN] window (keeping stray tabs and debug banners out of your main window).
 3. Handling non-UIA canvas/game surfaces and DPI scaling: fixes PrintWindow DPI black-border padding, attaches live post-focus HWND-tracking shot_ids, and runs a persistent local Windows.Media.Ocr worker (~20ms) returning text + @(cx, cy) directly in TextContent.
 4. Deterministic replay: records UIA + browser steps into parameterized JSON macros (redacting password fields as {{password}}) or exports standalone Python scripts.
 
@@ -238,7 +241,7 @@ Excited to open-source **agy-cpt-use-mcp.sou (v6.3.0)** — a native Windows Des
 Most desktop AI automation demos fall apart on a real machine: they interrupt active video calls, lose browser logins, drift on scaled monitors, or burn LLM loops on repetitive UI steps.
 
 `agy-cpt-use-mcp.sou` brings 32 pure-stdio MCP tools compatible with Claude Desktop, Cursor, Windsurf, and Antigravity:
-• **Logged-In Chrome/Edge in Background Tabs:** Local MV3 Chrome Bridge (`127.0.0.1` token-authenticated native host) with OOPIF iframe, shadow DOM, and console/network inspection — zero mouse hijacking.
+• **Bundled `Agy Chrome Bridge` (Zero Mouse Hijack, Zero Tab Stealing):** Included MV3 extension + `127.0.0.1` token-authenticated native host keeps your real Chrome/Edge logins, never hijacks your mouse/keyboard or active/`F12` tabs, and auto-isolates into a background `[AGENT_WIN]` window with OOPIF, shadow DOM, and console/network capture.
 • **Human-First Guardrails:** Auto-isolates `[CALLING]`, `[BANKING]`, `[PRIVATE_CHAT]`, and `[USER_BUSY]` contexts, plus a `<50ms` physical `ESC` abort and click-through cyan border overlay.
 • **Fast Win32 UIA & Local WinRT OCR:** `IUIAutomation CacheRequest` tree inspection + persistent `Windows.Media.Ocr` worker returning text and `@(cx, cy)` coordinates directly in tool output, plus automatic `PrintWindow` DPI-pad correction.
 • **Zero-Token Replay:** Record-once parameterized JSON macros (with `{{password}}` auto-redaction) and Python script export.

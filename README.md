@@ -71,6 +71,17 @@ flowchart TB
 
 ---
 
+## Highlight: Bundled `Agy Chrome Bridge` Extension — Zero Mouse Hijack, Zero Tab Stealing
+
+Most browser MCP servers force an ugly trade-off: either spawn a fresh, logged-out Playwright Chromium browser, or hijack your mouse/active window via desktop clicks. **`agy-cpt-use-mcp.sou` bundles the full [`Agy Chrome Bridge`](chrome-bridge/) MV3 extension + Native Messaging host right in the repo** ([extension & host docs](chrome-bridge/README.md)):
+
+- **Zero Mouse & Keyboard Hijacking:** Actions run completely in background tabs via `chrome.debugger` + a local `127.0.0.1` token-authenticated Native Messaging relay (`agy_chrome_host.py`). Your cursor and keyboard never get pulled away while the AI reads pages, clicks, uploads files, or inspects network/console logs.
+- **Zero Tab & Window Stealing:** Never hijacks your active `[USER_HERE]` tab. Whenever `[CALLING]`, `[AUDIBLE]`, `[PRIVATE_CHAT]`, or `[BANKING]` tabs exist (or `new_window=true`), `chrome_browser(action="open")` automatically opens or reuses a dedicated background Chrome window (`[AGENT_WIN]`, `focused: false`) and preserves your current window focus — meaning **no stray tabs** and **no debugging banner** over your main browser window.
+- **Respects `F12` DevTools & User Layout:** Refuses to steal tabs where you already attached `F12` DevTools, blocks `viewport`/`device` emulation on non-`[AGENT_WIN]` user tabs unless `force=true`, and cleanly removes Chrome's debug bar on `action="done"` (plus 120s idle auto-detach).
+- **Works With Your Real Logins + Modern SPAs:** Uses your already-logged-in Gmail, Zalo, tax/public portals, and internal dashboards, while piercing same-origin iframes, cross-origin **OOPIF** frames, open Shadow DOM, and React-controlled inputs — surviving MV3 service-worker sleeps via `syncAttachedFromTargets` + `chrome.storage.session`.
+
+---
+
 ## Quick Start (60 Seconds)
 
 ### 1. Clone & Install Dependencies
