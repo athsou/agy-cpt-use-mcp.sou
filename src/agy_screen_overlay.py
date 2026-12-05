@@ -380,14 +380,20 @@ def _compose_pill_patch(title_text: str, screen_w: int, scale: float) -> tuple[I
     probe = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
     key_txt = "ESC"
     hint_txt = "Dừng"
+    brand_txt = "· .sou"
 
-    # Measure keycap & hint widths
+    # Measure keycap, hint & subtle .sou brand tag widths
     k_w = round(probe.textlength(key_txt, font=font_key))
     keycap_w = k_w + round(12 * scale)
     keycap_h = round(19 * scale)
     hint_w = round(probe.textlength(hint_txt, font=font_hint))
+    gap_brand = round(7 * scale)
+    brand_w = round(probe.textlength(brand_txt, font=font_key))
 
-    fixed_chrome = pad_l + spin_box + gap_spin + gap_div_l + 1 + gap_div_r + keycap_w + gap_esc_lbl + hint_w + pad_r
+    fixed_chrome = (
+        pad_l + spin_box + gap_spin + gap_div_l + 1 + gap_div_r
+        + keycap_w + gap_esc_lbl + hint_w + gap_brand + brand_w + pad_r
+    )
     max_title_w = max(round(140 * scale), round(screen_w * 0.50) - fixed_chrome)
     display_title = _truncate_text(probe, title_text or "Gemini đang thao tác trên máy tính của bạn", font_title, max_title_w)
     title_w = round(probe.textlength(display_title, font=font_title))
@@ -403,6 +409,7 @@ def _compose_pill_patch(title_text: str, screen_w: int, scale: float) -> tuple[I
     kx1 = kx0 + keycap_w
     ky1 = ky0 + keycap_h
     hint_x = kx1 + gap_esc_lbl
+    brand_x = hint_x + hint_w + gap_brand
 
     patch, pad, _ = _render_capsule_patch(pill_w, pill_h, scale, (kx0, ky0, kx1, ky1))
     draw = ImageDraw.Draw(patch, "RGBA")
@@ -427,6 +434,7 @@ def _compose_pill_patch(title_text: str, screen_w: int, scale: float) -> tuple[I
     _draw_centered(pad + title_x, display_title, font_title, (244, 244, 246, 248))
     _draw_centered(pad + (kx0 + kx1) / 2.0, key_txt, font_key, (236, 240, 248, 246), center_x=True)
     _draw_centered(pad + hint_x, hint_txt, font_hint, (180, 184, 196, 240))
+    _draw_centered(pad + brand_x, brand_txt, font_key, (92, 225, 230, 225))
 
     # Screen placement for pill + patch
     pill_screen_x = (screen_w - pill_w) // 2

@@ -1,0 +1,20 @@
+cff-version: 1.2.0
+message: "If you use agy-cpt-use-mcp.sou in your workflow, research, or project, please cite it using the metadata below."
+title: "agy-cpt-use-mcp.sou: Native Windows Desktop, Canvas & Logged-In Chrome Automation MCP Server"
+version: "6.3.0"
+date-released: "2026-12-05"
+license: "MIT"
+url: "https://sou.io.vn"
+repository-code: "https://github.com/dtsou100/agy-cpt-use-mcp.sou"
+authors:
+  - alias: "dtsou100"
+    name: "Sou"
+    website: "https://sou.io.vn"
+keywords:
+  - "model-context-protocol"
+  - "mcp"
+  - "computer-use"
+  - "windows-automation"
+  - "ui-automation"
+  - "chrome-extension"
+  - "winrt-ocr"

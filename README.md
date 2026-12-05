@@ -14,9 +14,21 @@
   <img src="https://img.shields.io/badge/python-3.10%2B-3776AB?style=for-the-badge&labelColor=0D1422" alt="Python 3.10+" />
   <img src="https://img.shields.io/badge/MCP%20Tools-32-10B981?style=for-the-badge&labelColor=0D1422" alt="32 MCP Tools" />
   <img src="https://img.shields.io/badge/license-MIT-A855F7?style=for-the-badge&labelColor=0D1422" alt="MIT License" />
+  <a href="https://sou.io.vn">
+    <img src="https://img.shields.io/badge/Crafted%20by-Sou%20%C2%B7%20sou.io.vn-F59E0B?style=for-the-badge&labelColor=0D1422" alt="Crafted by Sou" />
+  </a>
   <a href="https://github.com/dtsou100/agy-cpt-use-mcp.sou/actions/workflows/test.yml">
     <img src="https://img.shields.io/github/actions/workflow/status/dtsou100/agy-cpt-use-mcp.sou/test.yml?branch=main&style=for-the-badge&label=CI&labelColor=0D1422" alt="Windows CI" />
   </a>
+</p>
+
+<p>
+  <a href="#architecture">Architecture</a> ·
+  <a href="chrome-bridge/README.md">Chrome Bridge Extension</a> ·
+  <a href="#quick-start-60-seconds">Quick Start</a> ·
+  <a href="#human-first-safety--privacy-guardrails">Safety Guardrails</a> ·
+  <a href="#complete-32-tool-reference">32 Tools</a> ·
+  <a href="docs/LAUNCH_POSTS.md">Launch Kit</a>
 </p>
 
 </div>
@@ -319,3 +331,13 @@ python tests/test_computer_use.py
 ## License
 
 Licensed under the [MIT License](LICENSE) — Copyright (c) 2026 Sou (`@dtsou100`).
+
+---
+
+<div align="center">
+
+### Crafted by **Sou** ([@dtsou100](https://github.com/dtsou100)) · [sou.io.vn](https://sou.io.vn)
+
+If `agy-cpt-use-mcp.sou` saved you hours of brittle UI scripting, consider giving the repo a ⭐ **Star** or citing it via [`CITATION.cff`](CITATION.cff)!
+
+</div>

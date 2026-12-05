@@ -41,6 +41,11 @@
     <circle cx="16" cy="14" r="4" fill="#00E5FF"/>
     <text x="29" y="18.5" font-family="ui-monospace, SFMono-Regular, Consolas, 'Liberation Mono', monospace" font-size="12.5" font-weight="600" fill="#7DD3FC" letter-spacing="0.4">v6.3.0  &#183;  Windows 10/11  &#183;  MIT</text>
 
+    <!-- Crafted by Sou Brand Pill -->
+    <rect x="280" y="0" width="232" height="28" rx="14" fill="#1B150E" stroke="#F59E0B" stroke-opacity="0.55" stroke-width="1"/>
+    <path d="M296 7L298.1 11.9L303 14L298.1 16.1L296 21L293.9 16.1L289 14L293.9 11.9L296 7Z" fill="#F59E0B"/>
+    <text x="311" y="18.5" font-family="ui-monospace, SFMono-Regular, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="600" fill="#FDE68A" letter-spacing="0.3">by Sou &#183; sou.io.vn</text>
+
     <!-- Main Title -->
     <text x="0" y="88" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="48" font-weight="800" fill="#F8FAFC" letter-spacing="-0.8">agy-cpt-use-mcp<tspan fill="#00E5FF">.sou</tspan></text>
 

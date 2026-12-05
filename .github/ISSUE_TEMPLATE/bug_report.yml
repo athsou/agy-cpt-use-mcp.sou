@@ -1,0 +1,47 @@
+name: Bug Report
+description: Report a bug or unexpected behavior in agy-cpt-use-mcp.sou
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for taking the time to report a bug! Please share your environment details below so we can reproduce it quickly.
+  - type: input
+    id: os_version
+    attributes:
+      label: Windows Version & Display Scaling
+      description: e.g. Windows 11 24H2, 1920x1080 @ 125% scaling
+      placeholder: Windows 11 ...
+    validations:
+      required: true
+  - type: input
+    id: python_version
+    attributes:
+      label: Python Version
+      placeholder: Python 3.12.x
+    validations:
+      required: true
+  - type: dropdown
+    id: mcp_client
+    attributes:
+      label: MCP Client
+      options:
+        - Claude Desktop
+        - Cursor
+        - Windsurf
+        - Antigravity
+        - Custom / CLI
+    validations:
+      required: true
+  - type: input
+    id: tool_name
+    attributes:
+      label: Affected Tool or Component
+      placeholder: e.g. chrome_browser, observe, capture_window, agy_screen_overlay
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened & steps to reproduce?
+      placeholder: Clear steps, error message, or log snippet (remove any personal info)...
+    validations:
+      required: true

@@ -1,0 +1,19 @@
+name: Feature Request
+description: Suggest an improvement, new MCP tool capability, or Chrome Bridge enhancement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Workflow Bottleneck
+      description: What real-world Windows or Chrome automation pain point does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe the tool parameters, safety guardrail, or bridge behavior you'd like to see.
+    validations:
+      required: true

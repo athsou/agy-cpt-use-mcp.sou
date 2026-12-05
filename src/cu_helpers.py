@@ -1510,7 +1510,7 @@ def macro_to_python(macro_or_path: dict | str | Path, scripts_dir: Path | str | 
     params = list(macro.get("params") or [])
     lines = [
         "#!/usr/bin/env python3",
-        f'"""Exported from agy-computer-use macro {name!r}: {desc}"""',
+        f'"""Exported by agy-cpt-use-mcp.sou (by Sou · https://sou.io.vn) — macro {name!r}: {desc}"""',
         "import re",
         "import sys",
         f"sys.path.insert(0, {repr(sdir)})",

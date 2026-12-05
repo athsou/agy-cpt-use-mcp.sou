@@ -14,9 +14,21 @@
   <img src="https://img.shields.io/badge/python-3.10%2B-3776AB?style=for-the-badge&labelColor=0D1422" alt="Python 3.10+" />
   <img src="https://img.shields.io/badge/MCP%20Tools-32-10B981?style=for-the-badge&labelColor=0D1422" alt="32 MCP Tools" />
   <img src="https://img.shields.io/badge/license-MIT-A855F7?style=for-the-badge&labelColor=0D1422" alt="MIT License" />
+  <a href="https://sou.io.vn">
+    <img src="https://img.shields.io/badge/Crafted%20by-Sou%20%C2%B7%20sou.io.vn-F59E0B?style=for-the-badge&labelColor=0D1422" alt="Crafted by Sou" />
+  </a>
   <a href="https://github.com/dtsou100/agy-cpt-use-mcp.sou/actions/workflows/test.yml">
     <img src="https://img.shields.io/github/actions/workflow/status/dtsou100/agy-cpt-use-mcp.sou/test.yml?branch=main&style=for-the-badge&label=CI&labelColor=0D1422" alt="Windows CI" />
   </a>
+</p>
+
+<p>
+  <a href="#kiến-trúc-hệ-thống">Kiến trúc</a> ·
+  <a href="chrome-bridge/README.md">Extension Chrome Bridge</a> ·
+  <a href="#cài-đặt-nhanh-trong-60-giây">Cài đặt 60s</a> ·
+  <a href="#lá-chắn-an-toàn--riêng-tư-đặt-con-người-làm-trung-tâm">An toàn</a> ·
+  <a href="#danh-sách-đầy-đủ-32-mcp-tool">32 Tool</a> ·
+  <a href="docs/LAUNCH_POSTS.md">Bài giới thiệu</a>
 </p>
 
 </div>
@@ -319,3 +331,13 @@ python tests/test_computer_use.py
 ## Giấy phép
 
 Phát hành theo giấy phép [MIT License](LICENSE) — Copyright (c) 2026 Sou (`@dtsou100`).
+
+---
+
+<div align="center">
+
+### Crafted by **Sou** ([@dtsou100](https://github.com/dtsou100)) · [sou.io.vn](https://sou.io.vn)
+
+Nếu `agy-cpt-use-mcp.sou` giúp ích cho công việc hằng ngày của bạn, hãy tặng repo một ⭐ **Star** hoặc trích dẫn qua [`CITATION.cff`](CITATION.cff) nhé!
+
+</div>

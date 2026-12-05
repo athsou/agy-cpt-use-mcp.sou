@@ -5297,7 +5297,7 @@ def _handle_message(msg: dict) -> None:
         client_ver = params.get("protocolVersion") or "2024-11-05"
         _write({"jsonrpc": "2.0", "id": msg_id, "result": {
             "protocolVersion": client_ver, "capabilities": {"tools": {}},
-            "serverInfo": {"name": "agy-computer-use", "version": SERVER_VERSION},
+            "serverInfo": {"name": "agy-cpt-use-mcp.sou", "version": SERVER_VERSION},
             "instructions": SERVER_INSTRUCTIONS}})
     elif method == "ping":
         _write({"jsonrpc": "2.0", "id": msg_id, "result": {}})
@@ -5328,6 +5328,15 @@ def _shutdown() -> None:
 
 
 def main() -> None:
+    if any(a in ("--version", "-V", "--about") for a in sys.argv[1:]):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        print(
+            f"agy-cpt-use-mcp.sou v{SERVER_VERSION}\n"
+            "32 MCP Tools · Windows UIA CacheRequest · ~20ms WinRT OCR · Agy Chrome Bridge MV3\n"
+            "Crafted by Sou (@dtsou100) · https://sou.io.vn\n"
+            "https://github.com/dtsou100/agy-cpt-use-mcp.sou"
+        )
+        return
     # errors='replace': a stray invalid byte must not end the read loop
     sys.stdin.reconfigure(encoding="utf-8", errors="replace")
     sys.stdout.reconfigure(encoding="utf-8")
