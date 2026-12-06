@@ -417,6 +417,11 @@ async function handle(m) {
       }
       return true;
     }
+    case 'restore_window': {
+      if (m.windowId == null) throw new Error('restore_window needs windowId');
+      const win = await chrome.windows.update(Number(m.windowId), { state: 'normal', focused: false });
+      return { windowId: win ? win.id : Number(m.windowId), state: win ? win.state : 'normal' };
+    }
     case 'close':
       await detach(m.tabId);
       await chrome.tabs.remove(m.tabId);
@@ -427,6 +432,28 @@ async function handle(m) {
     case 'cdp_sessions': {
       const st = tabState.get(m.tabId);
       return st ? [...st.sessions] : [];
+    }
+    case 'cdp_batch': {
+      await attach(m.tabId);
+      const st = stateOf(m.tabId);
+      const cmds = Array.isArray(m.commands) ? m.commands : [];
+      if (!cmds.length) return [];
+      const ms = Math.max(1000, Math.min(Number(m.timeoutMs) || 18000, 60000));
+      const results = [];
+      for (const cmd of cmds) {
+        const method = cmd && cmd.method;
+        if (!method) throw new Error('cdp_batch item missing method');
+        if (st.pendingDialog && method !== 'Page.handleJavaScriptDialog') {
+          throw new Error(`JS ${st.pendingDialog.type} dialog open: ${JSON.stringify(st.pendingDialog.message)}. Use action='dialog' first.`);
+        }
+        const res = await withTimeout(
+          sendCdp(m.tabId, method, cmd.params || {}, cmd.sessionId || m.sessionId),
+          ms,
+          `CDP ${method} timed out after ${ms}ms`
+        );
+        results.push(res);
+      }
+      return results;
     }
     case 'cdp': {
       await attach(m.tabId);

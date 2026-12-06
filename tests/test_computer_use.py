@@ -104,10 +104,10 @@ def run_static_and_mcp_stdio(tmp: Path, ci_mode: bool = False):
     tools = list_res.get("tools") or []
     schema_errs = [e for t in tools for e in _check_schema_node(t.get("inputSchema"), t["name"])]
     check(
-        "MCP stdio initialize, tools/list (32 tools v6.3.0) & tools/call (get_foreground_window)",
+        "MCP stdio initialize, tools/list (32 tools v6.4.0) & tools/call (get_foreground_window)",
         (proc.returncode, init_res.get("serverInfo", {}).get("version"), len(tools), schema_errs,
          bool(not call_res.get("isError") and '"hwnd"' in call_txt)),
-        lambda r: r == (0, "6.3.0", 32, [], True),
+        lambda r: r == (0, "6.4.0", 32, [], True),
     )
 
     # 3. Optional parity check between TOOLS / SERVER_INSTRUCTIONS and external MCP schema directory
@@ -902,6 +902,36 @@ def run_live_win32_tests(tmp: Path):
                 subprocess.run(["taskkill", "/PID", str(pid.value), "/F"], capture_output=True)
 
 
+def _launch_test_chromium(p):
+    try:
+        return p.chromium.launch(headless=True)
+    except Exception:
+        import re
+        ms_pw = Path(os.environ.get("LOCALAPPDATA", "")) / "ms-playwright"
+        if ms_pw.is_dir():
+            def _rev_key(path: Path) -> int:
+                m = re.search(r"-(\d+)$", path.parent.parent.name)
+                return int(m.group(1)) if m else 0
+
+            cands = (
+                list(ms_pw.glob("chromium_headless_shell-*/chrome-headless-shell-win64/chrome-headless-shell.exe"))
+                + list(ms_pw.glob("chromium-*/chrome-win64/chrome.exe"))
+            )
+            cands.sort(key=_rev_key, reverse=True)
+            for exe in cands:
+                if exe.is_file():
+                    try:
+                        return p.chromium.launch(headless=True, executable_path=str(exe))
+                    except Exception:
+                        continue
+        for ch in ("msedge", "chrome"):
+            try:
+                return p.chromium.launch(headless=True, channel=ch)
+            except Exception:
+                continue
+        raise
+
+
 def run_live_playwright_dom_tests(tmp: Path):
     require_pw = "--require-playwright" in sys.argv
     try:
@@ -967,7 +997,7 @@ def run_live_playwright_dom_tests(tmp: Path):
     try:
         with sync_playwright() as p:
             try:
-                browser = p.chromium.launch(headless=True)
+                browser = _launch_test_chromium(p)
             except Exception as exc:
                 if require_pw:
                     raise

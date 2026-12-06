@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Safe local conditional batch runner for repetitive canvas/game UI workflows (>= 5 items).
+r"""Safe local conditional batch runner for repetitive canvas/game UI workflows (>= 5 items).
 
 Why this exists:
 - Each MCP round-trip with an offloaded screenshot costs ~12-30s of model inference.
@@ -52,6 +52,7 @@ class BatchSession:
         force: bool = False,
         start_overlay: bool = True,
         title: str = "Antigravity đang chạy tác vụ lặp tự động (ESC dừng)",
+        warm_ocr: bool | None = None,
     ):
         if not hwnd or not cu.u32.IsWindow(int(hwnd)):
             raise RuntimeError(f"Target HWND {hwnd} does not exist")
@@ -62,6 +63,7 @@ class BatchSession:
         self.allow_while_calling = bool(allow_while_calling)
         self.force = bool(force)
         self._manage_overlay = bool(start_overlay)
+        self._warm_ocr = bool(start_overlay) if warm_ocr is None else bool(warm_ocr)
         self._overlay_title = title
         self.log: list[str] = []
         self._attached = False
@@ -118,6 +120,8 @@ class BatchSession:
     def attach(self) -> None:
         """Run initial privacy/admin guard, optionally arm overlay, and bring target HWND to foreground once."""
         self.check_abort_fast()
+        if self._warm_ocr:
+            cu_helpers.warm_ocr_worker()
         if self._manage_overlay:
             cu.start_overlay(self._overlay_title, hwnd=self.root_hwnd, allow_while_calling=self.allow_while_calling)
         elif self.allow_while_calling:
@@ -156,8 +160,8 @@ class BatchSession:
             return w["x"], w["y"], max(1, w["width"]), max(1, w["height"])
         return live
 
-    def to_screen(self, x: float, y: float) -> tuple[int, int]:
-        live_l, live_t, live_w, live_h = self._verify_still_focused()
+    def _scale_point(self, live: tuple[int, int, int, int], x: float, y: float) -> tuple[int, int]:
+        live_l, live_t, live_w, live_h = live
         if self.ref_size and self.ref_size[0] > 0 and self.ref_size[1] > 0:
             rw, rh = self.ref_size
             if abs(live_w - rw) <= 4 and abs(live_h - rh) <= 4:
@@ -167,6 +171,9 @@ class BatchSession:
                 live_t + int(round(float(y) * live_h / rh)),
             )
         return live_l + int(round(x)), live_t + int(round(y))
+
+    def to_screen(self, x: float, y: float) -> tuple[int, int]:
+        return self._scale_point(self._verify_still_focused(), x, y)
 
     def click(self, x: float, y: float, button: str = "left", clicks: int = 1, wait_ms: int = 200) -> str:
         sx, sy = self.to_screen(x, y)
@@ -233,8 +240,9 @@ class BatchSession:
         duration_ms: int = 150,
         wait_ms: int = 200,
     ) -> str:
-        sx1, sy1 = self.to_screen(x1, y1)
-        sx2, sy2 = self.to_screen(x2, y2)
+        live = self._verify_still_focused()
+        sx1, sy1 = self._scale_point(live, x1, y1)
+        sx2, sy2 = self._scale_point(live, x2, y2)
         duration_s = max(0.02, float(duration_ms) / 1000.0)
         res = cu.drag(sx1, sy1, sx2, sy2, button=button, duration=duration_s)
         self.log.append(f"drag ({x1},{y1})->({x2},{y2})")
@@ -366,7 +374,7 @@ class BatchSession:
             if time.time() >= deadline:
                 seen = [it["text"] for it in self.ocr(region=region)[:15]]
                 raise RuntimeError(f"OCR text {query!r} not found within {timeout}s (seen: {seen})")
-            self.sleep_ms(200)
+            self.sleep_ms(120)
 
     def wait_ocr_gone(
         self,
@@ -383,7 +391,7 @@ class BatchSession:
                 return True
             if time.time() >= deadline:
                 raise RuntimeError(f"OCR text {query!r} still visible after {timeout}s")
-            self.sleep_ms(200)
+            self.sleep_ms(120)
 
     def wait_stable(
         self,

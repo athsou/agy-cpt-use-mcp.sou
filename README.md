@@ -9,7 +9,7 @@
 </p>
 
 <p>
-  <img src="https://img.shields.io/badge/version-v6.3.0-00E5FF?style=for-the-badge&labelColor=0D1422" alt="Version v6.3.0" />
+  <img src="https://img.shields.io/badge/version-v6.4.0-00E5FF?style=for-the-badge&labelColor=0D1422" alt="Version v6.4.0" />
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-0078D6?style=for-the-badge&labelColor=0D1422" alt="Windows 10/11" />
   <img src="https://img.shields.io/badge/python-3.10%2B-3776AB?style=for-the-badge&labelColor=0D1422" alt="Python 3.10+" />
   <img src="https://img.shields.io/badge/MCP%20Tools-32-10B981?style=for-the-badge&labelColor=0D1422" alt="32 MCP Tools" />
@@ -32,6 +32,17 @@
 </p>
 
 </div>
+
+---
+
+## What's New in `v6.4.0` (`Agy Chrome Bridge v1.1.0`)
+
+Measured end-to-end improvements from `v6.3.0` -> `v6.4.0`:
+- **`19.1x` Faster Browser Batching (`1620.9ms -> 84.9ms` for 8 steps):** New `cdp_batch` protocol in `chrome-bridge` (`v1.1.0`), single-pass tab resolve & preparation, skipped unnecessary `_user_presence()` checks on safe `[AGENT_WIN]` tabs, and single end-of-batch state readout — while keeping per-step `[CALLING]`/`[BANKING]`/`[PRIVATE_CHAT]`/`[AUTH]` guards enforced before any tab prep or state mutation.
+- **`10.8x` Faster SoM Screenshots (`125.8ms -> 11.6ms`) & `5.6x` Faster Clicks (`1461ms -> 262ms`):** Single-pass `SOM_SNAPSHOT_AND_MARK_JS` + `rAF` paint settle and streamlined target polling.
+- **Stable `tab_id=` Addressing, `wait(ms=...)`, Expanded `batch`, & Auto-Restore `[AGENT_WIN]`:** Prefer durable `tab_id=` across tab opens/closes; `batch` now supports `eval`, `activate`, `dialog`, and multi-`screenshot` image blocks; minimized `[AGENT_WIN]` windows auto-restore via `restore_window` (`focused: false`).
+- **`3.3–7.3x` Faster 1440p Lossless PNG Saves (`save_png_fast`):** `p95` screenshot encode dropped from `1083.4ms` to `148.6ms` with 100% pixel-identical lossless output.
+- **`3.3–11.8x` Faster Cold WinRT OCR & `2.8–3.1x` Faster Overlay Startup:** Direct `BMP` worker handoff + background `warm_ocr_worker()`, and instant Win32 cyan overlay (`· .sou`) window reveal before lazy spinner frame baking (`start_overlay` `p50` `523.6ms -> 188.0ms`).
 
 ---
 
@@ -68,7 +79,7 @@ Most computer-use agents break down in real Windows workflows for six concrete r
 
 ```mermaid
 flowchart TB
-    Client["MCP Client (Claude Desktop / Cursor / Windsurf / Antigravity)"] <-->|"Stdio JSON-RPC 2.0"| Server["agy_computer_use_mcp.py (v6.3.0 - 32 Tools)"]
+    Client["MCP Client (Claude Desktop / Cursor / Windsurf / Antigravity)"] <-->|"Stdio JSON-RPC 2.0"| Server["agy_computer_use_mcp.py (v6.4.0 - 32 Tools)"]
 
     Server --> Desktop["Win32 & UIA Engine (cu_helpers.py + agy_screen_overlay.py)"]
     Server --> Vision["Vision & WinRT OCR (Windows.Media.Ocr + SoM + 3-Tier Grid)"]
@@ -90,7 +101,7 @@ Most browser MCP servers force an ugly trade-off: either spawn a fresh, logged-o
 - **Zero Mouse & Keyboard Hijacking:** Actions run completely in background tabs via `chrome.debugger` + a local `127.0.0.1` token-authenticated Native Messaging relay (`agy_chrome_host.py`). Your cursor and keyboard never get pulled away while the AI reads pages, clicks, uploads files, or inspects network/console logs.
 - **Zero Tab & Window Stealing:** Never hijacks your active `[USER_HERE]` tab. Whenever `[CALLING]`, `[AUDIBLE]`, `[PRIVATE_CHAT]`, or `[BANKING]` tabs exist (or `new_window=true`), `chrome_browser(action="open")` automatically opens or reuses a dedicated background Chrome window (`[AGENT_WIN]`, `focused: false`) and preserves your current window focus — meaning **no stray tabs** and **no debugging banner** over your main browser window.
 - **Respects `F12` DevTools & User Layout:** Refuses to steal tabs where you already attached `F12` DevTools, blocks `viewport`/`device` emulation on non-`[AGENT_WIN]` user tabs unless `force=true`, and cleanly removes Chrome's debug bar on `action="done"` (plus 120s idle auto-detach).
-- **Works With Your Real Logins + Modern SPAs:** Uses your already-logged-in Gmail, Zalo, tax/public portals, and internal dashboards, while piercing same-origin iframes, cross-origin **OOPIF** frames, open Shadow DOM, and React-controlled inputs — surviving MV3 service-worker sleeps via `syncAttachedFromTargets` + `chrome.storage.session`.
+- **Works With Your Real Logins + `v1.1.0` Pipelining:** Uses your already-logged-in Gmail, Zalo, tax/public portals, and internal dashboards, piercing same-origin iframes, cross-origin **OOPIF** frames, open Shadow DOM, and React inputs, with **`cdp_batch` pipelining (`19.1x` faster `batch`)**, auto-restored minimized `[AGENT_WIN]` windows (`restore_window`, `focused: false`), and MV3 service-worker sleep recovery (`syncAttachedFromTargets` + `chrome.storage.session`).
 
 ---
 

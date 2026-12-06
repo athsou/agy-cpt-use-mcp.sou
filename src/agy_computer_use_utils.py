@@ -10,6 +10,8 @@ if str(_HERE) not in sys.path:
 import cu_helpers  # noqa: E402
 
 REGION_CONFIG_PATH = cu_helpers.UI_REGIONS_PATH
+save_png_fast = cu_helpers.save_png_fast
+warm_ocr_worker = cu_helpers.warm_ocr_worker
 
 
 def macro_to_python(macro_json_path: str | Path) -> str:

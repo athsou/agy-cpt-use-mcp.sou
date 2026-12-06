@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Antigravity Native Computer & Browser Automation MCP Server (v6.3.0).
+Antigravity Native Computer & Browser Automation MCP Server (v6.4.0).
 Standalone MCP server (stdio, JSON-RPC 2.0), Windows only.
 
 Architecture:
@@ -57,7 +57,7 @@ if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 import cu_helpers
 
-SERVER_VERSION = "6.3.0"
+SERVER_VERSION = "6.4.0"
 _SELF_ELEVATED = cu_helpers.is_current_process_elevated()
 _SESSION_GRANT = {"hwnd_root": 0, "allow_while_calling": False}
 
@@ -259,8 +259,7 @@ def start_overlay(title: str = "Antigravity đang thao tác trên máy tính c�
                                     creationflags=0x08000000)  # CREATE_NO_WINDOW
     end = time.time() + 3.0  # return only once the overlay exists, so it never shows up as a 'new window' later
     while time.time() < end and not _find_overlay():
-        time.sleep(0.1)
-    time.sleep(0.15)
+        time.sleep(0.025)
     if prev and int(u32.GetForegroundWindow() or 0) != prev:
         focus_window_by_hwnd(prev)  # Tk may grab the focus while creating the window: hand it back
     if allow_while_calling and hwnd:
@@ -1135,7 +1134,7 @@ def _image_result(img, path: str | None, prefix: str, max_dim: int, origin: tupl
     ow, oh = img.size
     auto_file = not path
     full_path = path or str(Path(os.environ.get("TEMP", ".")) / f"{prefix}_{int(time.time() * 1000)}_{next(_SHOT_SEQ)}.png")
-    img.save(full_path, format="PNG")
+    cu_helpers.save_png_fast(img, full_path)
     scale = min(1.0, max_dim / max(ow, oh)) if max_dim and max_dim > 0 else 1.0
     small = img.convert("RGB")
     if scale < 1.0:
@@ -1150,7 +1149,10 @@ def _image_result(img, path: str | None, prefix: str, max_dim: int, origin: tupl
         used_grid_step = cu_helpers.resolve_grid_step(shown_img.size[0], shown_img.size[1], grid_step)
         shown_img = cu_helpers.draw_grid_pil(shown_img, step=used_grid_step)
     buf = io.BytesIO()
-    shown_img.save(buf, format="JPEG", quality=88, optimize=True)
+    if shown_img.size[0] * shown_img.size[1] <= 1_000_000:
+        shown_img.save(buf, format="JPEG", quality=88, optimize=True)
+    else:
+        shown_img.save(buf, format="JPEG", quality=88)
     shot_id = f"s{next(_SHOT_SEQ)}"
     eff_win_origin = win_origin if (hwnd and win_origin) else (origin if hwnd else None)
     eff_win_size = win_size if (hwnd and win_size) else ((ow, oh) if hwnd else None)
@@ -2458,6 +2460,7 @@ CB_SETUP = ("The Agy Chrome Bridge is not connected. Chrome/Edge must be open wi
             f"{_BRIDGE_EXT_DIR}, then reload the extension if just updated). "
             "Ask the user to do that, or use app_browser / desktop tools.")
 _CB = {"sock": None, "file": None, "seq": itertools.count(1)}
+_CB_CAPS: dict[str, object] = {"cdp_batch": None}
 CB_OWN = CB_CACHE_DIR / "chrome_own_tabs.json"
 
 
@@ -2546,6 +2549,7 @@ def _cb_reset_socket() -> None:
         except Exception:
             pass
     _CB.update(sock=None, file=None)
+    _CB_CAPS["cdp_batch"] = None
 
 
 def _cb_connect() -> None:
@@ -2579,6 +2583,17 @@ def _is_cb_readonly(op: str, kw: dict, explicit: bool = False) -> bool:
         return True
     if op == "logs":
         return not bool(kw.get("clear"))
+    if op == "cdp_batch":
+        if explicit or kw.get("_read_only") is True:
+            return True
+        cmds = kw.get("commands") or []
+        if not cmds:
+            return False
+        return all(
+            isinstance(c, dict)
+            and _is_cb_readonly("cdp", {"method": c.get("method"), "params": c.get("params")}, explicit=False)
+            for c in cmds
+        )
     if op == "cdp":
         if explicit:
             return True
@@ -2791,6 +2806,55 @@ def _ab_cdp(ctx: dict, t: dict, method: str, timeout: float = 20.0, **params):
             ctx["ws"].pop(t["id"], None)
 
 
+def _cb_supports_cdp_batch() -> bool:
+    cached = _CB_CAPS.get("cdp_batch")
+    if cached is not None:
+        return bool(cached)
+    try:
+        info = _cb_call("ping", timeout=2.0)
+        ver = str((info or {}).get("version") or "0") if isinstance(info, dict) else "0"
+        parts = tuple(int(p) for p in ver.split(".")[:3] if p.isdigit())
+        ok = parts >= (1, 1, 0)
+    except Exception:
+        ok = False
+    _CB_CAPS["cdp_batch"] = ok
+    return ok
+
+
+_ORIG_AB_CDP = _ab_cdp
+
+
+def _ab_cdp_batch(ctx: dict, t: dict, commands: list[dict], timeout: float = 20.0,
+                  read_only: bool = False) -> list[dict]:
+    if (
+        t.get("kind") == "chrome"
+        and len(commands) > 1
+        and _ab_cdp is _ORIG_AB_CDP
+        and _cb_supports_cdp_batch()
+    ):
+        try:
+            kw = {"tabId": t["tabId"], "timeoutMs": int(max(1, timeout) * 1000), "commands": commands}
+            if read_only:
+                kw["_read_only"] = True
+            res = _cb_call("cdp_batch", timeout, **kw)
+            if isinstance(res, list) and len(res) == len(commands):
+                return [r or {} for r in res]
+        except RuntimeError as exc:
+            if "unknown op" in str(exc).lower():
+                _CB_CAPS["cdp_batch"] = False
+            else:
+                raise
+    out = []
+    for cmd in commands:
+        kw = dict(cmd.get("params") or {})
+        if cmd.get("sessionId"):
+            kw["_session_id"] = cmd["sessionId"]
+        if read_only:
+            kw["_read_only"] = True
+        out.append(_ab_cdp(ctx, t, cmd["method"], timeout, **kw))
+    return out
+
+
 def _ab_eval(ctx: dict, t: dict, expr: str, timeout: float = 20.0,
              session_id: str | None = None, read_only: bool = False):
     kw = {"expression": expr, "returnByValue": True, "awaitPromise": True}
@@ -2805,13 +2869,23 @@ def _ab_eval(ctx: dict, t: dict, expr: str, timeout: float = 20.0,
     return (r.get("result") or {}).get("value")
 
 
-def _ab_wait_new(mode: str, before: set, wait: float) -> dict | None:
-    deadline = time.time() + wait
+def _ab_wait_new(mode: str, before: set, wait: float, expect_new: bool = True, quick: bool = False) -> dict | None:
+    if quick:
+        _sleep(0.02)
+        new = [t for t in _ab_targets(mode) if t["id"] not in before]
+        return new[-1] if new else None
+    eff_wait = float(wait) if expect_new else min(float(wait), 0.18)
+    _sleep(min(0.06, eff_wait))
+    new = [t for t in _ab_targets(mode) if t["id"] not in before]
+    if new:
+        return new[-1]
+    deadline = time.time() + max(0.0, eff_wait - 0.06)
+    interval = 0.05 if not expect_new else 0.1
     while time.time() < deadline:
+        _sleep(interval)
         new = [t for t in _ab_targets(mode) if t["id"] not in before]
         if new:
             return new[-1]
-        _sleep(0.25)
     return None
 
 
@@ -2960,7 +3034,7 @@ def _cb_new_tab(url: str, isolate: bool = False, new_window: bool = False) -> di
         for t in _cb_targets():
             if t["tabId"] == tab_id:
                 return t
-        _sleep(0.2)
+        _sleep(0.05)
     return {**stub, "url": url, "attached": True}
 
 
@@ -3029,6 +3103,7 @@ def _ab_shown(ctx: dict, t: dict) -> bool:
 
 def _ab_pick(ctx: dict, mode: str, tab, force: bool = False) -> dict:
     targets = _ab_targets(mode)
+    ctx["_last_targets"] = targets
     if not targets:
         raise RuntimeError("No browser tab is open: start with action='open' and a url")
     if tab is not None:
@@ -3051,10 +3126,40 @@ def _ab_pick(ctx: dict, mode: str, tab, force: bool = False) -> dict:
             "All open Chrome tabs are calling/private/banking/email tabs. Use action='open' (opens an isolated "
             "window/tab) or pass explicit tab=N / ask the user first."
         )
+    last_t = next((t for t in targets if t["id"] == ctx["last"]), None)
+    if last_t:
+        try:
+            if _ab_eval(ctx, last_t, "document.visibilityState === 'visible'", 1.5, read_only=True):
+                return last_t
+        except Exception:
+            pass
     for t in targets:
         if _ab_shown(ctx, t):
             return t
-    return next((t for t in targets if t["id"] == ctx["last"]), targets[-1])
+    return last_t or targets[-1]
+
+
+def _ab_pick_by_id(ctx: dict, mode: str, tab_id: int | str) -> dict:
+    targets = _ab_targets(mode)
+    ctx["_last_targets"] = targets
+    if not targets:
+        raise RuntimeError("No browser tab is open: start with action='open' and a url")
+    want = str(tab_id).strip()
+    for t in targets:
+        if str(t.get("tabId", "")) == want or str(t.get("id", "")) == want:
+            return t
+    if want.startswith("chrome:"):
+        bare = want.split(":", 1)[1]
+        for t in targets:
+            if str(t.get("tabId", "")) == bare:
+                return t
+    raise RuntimeError(f"Tab with tab_id={tab_id!r} not found (closed or invalid; call action='tabs' to list open tabs)")
+
+
+def _ab_resolve_tab(ctx: dict, mode: str, tab, tab_id: int | str | None, force: bool = False) -> dict:
+    if tab_id is not None:
+        return _ab_pick_by_id(ctx, mode, tab_id)
+    return _ab_pick(ctx, mode, tab, force=force)
 
 
 _CB_READ_ACTIONS = {"snapshot", "read", "logs", "screenshot", "wait"}
@@ -3066,7 +3171,7 @@ def _cb_guard_tab(t: dict, action: str, force: bool = False) -> None:
     """Protect the user's active call, banking/password, private chat, and audible/focused Chrome tabs."""
     if action in ("done", "tabs", "downloads") or force:
         return
-    if action == "screenshot" and t.get("windowState") == "minimized":
+    if action == "screenshot" and t.get("windowState") == "minimized" and not t.get("isAgentWindow"):
         raise RuntimeError("Target Chrome window is minimized (compositor paused, screenshot would hang). "
                            "Use action='snapshot' or action='read', or action='activate' first.")
     cat = t.get("category") or cu_helpers.classify_browser_tab(
@@ -3082,6 +3187,12 @@ def _cb_guard_tab(t: dict, action: str, force: bool = False) -> None:
         raise PermissionError(
             f"[BANKING:BLOCKED] Tab {ttl!r} is a banking/payment/password page. Paused for user confirmation (force=true to override)."
         )
+    if cat == "AUTH" and action not in {"snapshot", "read", "wait"}:
+        raise PermissionError(
+            f"[AUTH:BLOCKED] Login/2FA tab {ttl!r} paused. Ask user or pass force=true to capture/interact."
+        )
+    if t.get("isAgentWindow") and cat not in ("CALLING", "BANKING", "PRIVATE_CHAT", "EMAIL"):
+        return
     pres = _user_presence()
     thresh = int(os.environ.get("AGY_CU_PRESENCE_MS", "2500") or 0)
     user_active_here = bool(
@@ -3125,24 +3236,26 @@ def _cb_guard_tab(t: dict, action: str, force: bool = False) -> None:
 
 
 def _ab_wait_load(ctx: dict, t: dict, timeout: float = 15.0) -> None:
-    _sleep(0.35)
+    _sleep(0.05)
     deadline = time.time() + timeout
     while time.time() < deadline:
         try:
-            if _ab_eval(ctx, t, "document.readyState", 3) in ("interactive", "complete"):
+            if _ab_eval(ctx, t, "document.readyState", 3, read_only=True) in ("interactive", "complete"):
                 return
         except Exception:
             pass
-        _sleep(0.25)
+        _sleep(0.08)
 
 
 def _ab_state(ctx: dict, t: dict) -> str:
+    tid_val = t.get("tabId") if t.get("tabId") is not None else t.get("id")
+    tid_s = f" tab_id={tid_val}" if tid_val is not None else ""
     try:
-        info = _ab_eval(ctx, t, "[document.title, location.href]", 5)
+        info = _ab_eval(ctx, t, "[document.title, location.href]", 5, read_only=True)
         u = info[1] if len(info[1]) <= 140 else info[1][:137] + "..."
-        return f"[tab: '{(info[0] or '')[:80]}' {u}]"
+        return f"[tab{tid_s}: '{(info[0] or '')[:80]}' {u}]"
     except Exception:
-        return "[tab: (loading)]"
+        return f"[tab{tid_s}: (loading)]"
 
 
 def _ab_url(url: str) -> str:
@@ -3153,10 +3266,11 @@ def _ab_url(url: str) -> str:
 
 
 def _ab_mouse(ctx: dict, t: dict, x: float, y: float, button: str = "left", count: int = 1) -> None:
-    _ab_cdp(ctx, t, "Input.dispatchMouseEvent", type="mouseMoved", x=x, y=y)
+    cmds = [{"method": "Input.dispatchMouseEvent", "params": {"type": "mouseMoved", "x": x, "y": y}}]
     for c in range(1, max(1, min(int(count), 3)) + 1):
-        _ab_cdp(ctx, t, "Input.dispatchMouseEvent", type="mousePressed", x=x, y=y, button=button, clickCount=c)
-        _ab_cdp(ctx, t, "Input.dispatchMouseEvent", type="mouseReleased", x=x, y=y, button=button, clickCount=c)
+        cmds.append({"method": "Input.dispatchMouseEvent", "params": {"type": "mousePressed", "x": x, "y": y, "button": button, "clickCount": c}})
+        cmds.append({"method": "Input.dispatchMouseEvent", "params": {"type": "mouseReleased", "x": x, "y": y, "button": button, "clickCount": c}})
+    _ab_cdp_batch(ctx, t, cmds)
 
 
 def _ab_key(ctx: dict, t: dict, combo: str) -> None:
@@ -3166,8 +3280,10 @@ def _ab_key(ctx: dict, t: dict, combo: str) -> None:
     key, code = AB_KEYS.get(k.lower(), (k, ord(k.upper()) if len(k) == 1 else 0))
     text = key if len(key) == 1 and not mods & 7 else ""
     base = {"key": key, "windowsVirtualKeyCode": code, "modifiers": mods}
-    _ab_cdp(ctx, t, "Input.dispatchKeyEvent", type="keyDown" if text else "rawKeyDown", text=text, **base)
-    _ab_cdp(ctx, t, "Input.dispatchKeyEvent", type="keyUp", **base)
+    _ab_cdp_batch(ctx, t, [
+        {"method": "Input.dispatchKeyEvent", "params": {"type": "keyDown" if text else "rawKeyDown", "text": text, **base}},
+        {"method": "Input.dispatchKeyEvent", "params": {"type": "keyUp", **base}},
+    ])
 
 
 def _ab_resolve_target(ctx: dict, t: dict, ref: int | None, selector: str | None, text: str | None,
@@ -3224,7 +3340,7 @@ def _ab_format_snapshot(snap: dict, dialog_info: dict | None, max_chars: int) ->
 
 
 def _ab_screenshot(ctx: dict, mode: str, t: dict, max_dim: int, region, som: bool,
-                   full_page: bool = False) -> list:
+                   full_page: bool = False, include_state: bool = True) -> list:
     from PIL import Image
     tid = t["id"]
     prev = ctx["shots"].get(tid)
@@ -3239,13 +3355,14 @@ def _ab_screenshot(ctx: dict, mode: str, t: dict, max_dim: int, region, som: boo
         injected = False
         try:
             if som:
-                snap = _ab_eval(ctx, t, f"{cu_helpers.DOM_SNAPSHOT_JS}({json.dumps({'startRef': ctx['next_ref'], 'maxElements': 80})})", read_only=True)
-                ctx["next_ref"] = int(snap.get("nextRef", ctx["next_ref"] + 1))
-                boxes = snap.get("items") or []
-                if boxes:
-                    _ab_eval(ctx, t, f"{cu_helpers.SOM_OVERLAY_JS}({json.dumps(boxes)})")
-                    injected = True
-                    _sleep(0.05)
+                snap = _ab_eval(
+                    ctx, t,
+                    f"{cu_helpers.SOM_SNAPSHOT_AND_MARK_JS}({json.dumps({'startRef': ctx['next_ref'], 'maxElements': 80})})",
+                )
+                if isinstance(snap, dict) and snap.get("nextRef"):
+                    ctx["next_ref"] = int(snap["nextRef"])
+                boxes = (snap.get("items") or []) if isinstance(snap, dict) else []
+                injected = bool(snap.get("marked", len(boxes) > 0)) if isinstance(snap, dict) else False
             shot_kw: dict = {"format": "png"}
             if mode == "chrome":
                 shot_kw["fromSurface"] = True
@@ -3313,10 +3430,11 @@ def _ab_screenshot(ctx: dict, mode: str, t: dict, max_dim: int, region, som: boo
     ctx["factor"][tid] = css_per_img_px / (new_scale or 1.0)
     ctx["origin"][tid] = (new_raw_origin[0] * css_per_img_px, new_raw_origin[1] * css_per_img_px)
     buf = io.BytesIO()
-    show_img.save(buf, format="PNG", optimize=True)
+    cu_helpers.save_png_fast(show_img, buf)
     fp_note = " (full_page; click coordinates remain viewport-relative)" if full_page else ""
+    state_prefix = f"{_ab_state(ctx, t)} " if include_state else ""
     return [{"type": "image", "data": base64.b64encode(buf.getvalue()).decode("ascii"), "mimeType": "image/png"},
-            {"type": "text", "text": f"{_ab_state(ctx, t)} image {show_img.size[0]}x{show_img.size[1]} px"
+            {"type": "text", "text": f"{state_prefix}image {show_img.size[0]}x{show_img.size[1]} px"
                                      f"{' [SoM numbered]' if injected else ''}{fp_note}; pass action='click', x, y from this image"
                                      + (" (prefer action='snapshot' + ref= when DOM works)." if not som else ".")}]
 
@@ -3363,149 +3481,22 @@ def _ab_log_is_error_network(line: str) -> bool:
     return bool(m and int(m.group(1)) >= 400)
 
 
-def app_browser(action: str, url: str | None = None, tab: int | None = None, selector: str | None = None,
-                text: str | None = None, index: int = 0, x: float | None = None, y: float | None = None,
-                key: str | None = None, script: str | None = None, max_chars: int = 4000, clear: bool = False,
-                enter: bool = False, new_tab: bool = False, timeout: float = 10.0, dy: int = 600,
-                max_dim: int = 1280, double: bool = False, mode: str = "app", ref: int | None = None,
-                som: bool = False, region: list | None = None, clicks: int = 1, dx: int = 0,
-                files: list | str | None = None, accept: bool = True, log_filter: str | None = None,
-                all_resources: bool = False, log_limit: int = 40, steps: list | str | None = None,
-                actions: list | str | None = None, force: bool = False, new_window: bool = False,
-                code: str | None = None, errors_only: bool = False, network_idle: bool = False,
-                full_page: bool = False, viewport: list | None = None, device: str | None = None):
-    if steps is None and actions is not None:
-        steps = actions
-    ctx = _AB_CTX[mode]
-    where = "the user's Chrome (background tab)" if mode == "chrome" else "the Antigravity built-in browser (right-hand pane)"
-    if action == "done":
-        if mode != "chrome":
-            return "Released built-in browser session."
-        detached = 0
-        own = _cb_own()
-        try:
-            for tid in sorted(own):
-                try:
-                    _cb_call("detach", tabId=tid)
-                    detached += 1
-                except Exception:
-                    pass
-            if tab is not None:
-                targets = _cb_targets()
-                if 0 <= int(tab) < len(targets):
-                    _cb_call("detach", tabId=targets[int(tab)]["tabId"])
-                    detached += 1
-            elif not own:
-                for row in _cb_call("tabs"):
-                    if row.get("attached"):
-                        _cb_call("detach", tabId=row["tabId"])
-                        detached += 1
-        except RuntimeError:
-            pass
-        ctx["emu"].clear()
-        return f"Released Chrome debugger ({detached} tab(s); debugging bar clears)."
-    if action == "tabs":
-        rows = []
-        for i, t in enumerate(_ab_targets(mode)):
-            tags = []
-            if t.get("focused"):
-                tags.append("[USER_HERE]")
-            if t.get("isAgentWindow"):
-                tags.append("[AGENT_WIN]")
-            cat = t.get("category")
-            if cat == "CALLING":
-                tags.append("[CALLING]")
-            elif t.get("audible") and not t.get("muted"):
-                tags.append("[AUDIBLE]")
-            if cat and cat != "CALLING":
-                tags.append(f"[{cat}]")
-            if t.get("pinned"):
-                tags.append("[PINNED]")
-            if t.get("incognito"):
-                tags.append("[INCOGNITO]")
-            dlg = t.get("dialog") or ctx["dialogs"].get(t["id"])
-            if dlg:
-                tags.append(f"[DIALOG:{dlg.get('type')}]")
-            tag_s = (" ".join(tags) + " ") if tags else ""
-            rows.append(f"{i}. {tag_s}{t.get('title', '')[:70]} | {t['url'][:120]}")
-        return "\n".join(rows) if rows else "No browser tab is open (action='open', url=...)."
-    if action == "downloads":
-        if mode != "chrome":
-            return "Downloads listing is supported on chrome_browser; for app_browser check local workspace/Downloads."
-        return _cb_call("downloads")
-    if action == "open":
-        if not url:
-            raise ValueError("open needs url")
-        full_url = _ab_url(url)
-        if mode == "chrome" and not force:
-            dest_cat = cu_helpers.classify_browser_tab(full_url, "")
-            if dest_cat in ("CALLING", "BANKING"):
-                raise PermissionError(
-                    f"[{dest_cat}:BLOCKED] Opening banking/call URL {url[:80]!r} requires user confirmation (pass force=true)."
-                )
-        existing = _ab_targets(mode)
-        if mode == "chrome":
-            last_tab = next((x for x in existing if x["id"] == ctx["last"]), None)
-            if tab is None and (
-                last_tab is None
-                or last_tab.get("category") in ("CALLING", "BANKING", "PRIVATE_CHAT", "EMAIL")
-                or last_tab.get("focused")
-                or (last_tab.get("audible") and not last_tab.get("muted"))
-            ):
-                new_tab = True
-            has_protected = any(
-                x.get("category") in ("CALLING", "BANKING", "PRIVATE_CHAT")
-                or (x.get("audible") and not x.get("muted"))
-                for x in existing
-            )
-            has_agent_win = any(x.get("isAgentWindow") for x in existing)
-            isolate = bool(new_window or has_protected or has_agent_win)
-        else:
-            isolate = False
-        t = (
-            _ab_new_tab(ctx, mode, full_url, isolate=isolate, new_window=bool(new_window))
-            if (new_tab or new_window or not existing) else None
-        )
-        note = (
-            "in an isolated Chrome window" if (t and t.get("isAgentWindow"))
-            else ("in a new tab" if t else ("in the current tab (a new tab could not be opened)" if new_tab else "in the current tab"))
-        )
-        emu_note = ""
-        if t is None:
-            t = _ab_pick(ctx, mode, tab, force=force)
-            if mode == "chrome":
-                _cb_guard_tab(t, "open", force=force)
-            _ab_prep(ctx, t, mode)
-            if viewport is not None or device is not None:
-                emu_note = " " + _ab_apply_viewport(ctx, t, mode, viewport, device, force=force)
-            _ab_cdp(ctx, t, "Page.navigate", url=full_url)
-        elif viewport is not None or device is not None:
-            emu_note = " " + _ab_apply_viewport(ctx, t, mode, viewport, device, force=force)
-        ctx["last"] = t["id"]
-        _ab_wait_load(ctx, t, 20)
-        return f"Opened {note} of {where}.{emu_note} {_ab_state(ctx, t)}"
-
-    t = _ab_pick(ctx, mode, tab, force=force)
-    if mode == "chrome":
-        _cb_guard_tab(t, action, force=force)
-    if action == "activate":
-        ctx["last"] = t["id"]
-        if mode == "chrome":
-            _cb_call("activate", tabId=t["tabId"])
-        else:
-            _ab_cdp(ctx, t, "Page.bringToFront")
-        return f"Activated tab. {_ab_state(ctx, t)}"
-
-    _ab_prep(ctx, t, mode)
-    ctx["last"] = t["id"]
-    emu_note = ""
-    if viewport is not None or device is not None:
-        emu_note = _ab_apply_viewport(ctx, t, mode, viewport, device, force=force)
-        if action == "viewport":
-            return f"{emu_note} {_ab_state(ctx, t)}"
-    elif action == "viewport":
-        raise ValueError("viewport action requires viewport=[w, h] or device='mobile'|'desktop'|'reset'")
-    before = {x["id"] for x in _ab_targets(mode)}
+def _ab_exec_step(ctx: dict, mode: str, t: dict, action: str, *,
+                  url: str | None = None, selector: str | None = None, text: str | None = None,
+                  index: int = 0, x: float | None = None, y: float | None = None, key: str | None = None,
+                  script: str | None = None, max_chars: int = 4000, clear: bool = False, enter: bool = False,
+                  timeout: float = 10.0, dy: int = 600, max_dim: int = 1280, double: bool = False,
+                  ref: int | None = None, som: bool = False, region: list | None = None, clicks: int = 1,
+                  dx: int = 0, files: list | str | None = None, accept: bool = True,
+                  log_filter: str | None = None, all_resources: bool = False, log_limit: int = 40,
+                  force: bool = False, code: str | None = None, errors_only: bool = False,
+                  network_idle: bool = False, full_page: bool = False, viewport: list | None = None,
+                  device: str | None = None, ms: int | float | None = None,
+                  include_state: bool = True, in_batch: bool = False,
+                  before_ids: set | None = None, batch_ref: dict | None = None,
+                  emu_note: str = ""):
+    def _st(s: str) -> str:
+        return f"{s} {_ab_state(ctx, t)}" if include_state else s
 
     if action == "dialog":
         if mode == "chrome":
@@ -3544,11 +3535,11 @@ def app_browser(action: str, url: str | None = None, tab: int | None = None, sel
     if action in ("back", "forward"):
         _ab_eval(ctx, t, f"history.{action}()")
         _ab_wait_load(ctx, t)
-        return _ab_state(ctx, t)
+        return _ab_state(ctx, t) if include_state else f"Navigated {action}."
     if action == "reload":
         _ab_cdp(ctx, t, "Page.reload")
         _ab_wait_load(ctx, t)
-        return _ab_state(ctx, t)
+        return _ab_state(ctx, t) if include_state else "Reloaded."
     if action == "read":
         arg_json = json.dumps({"selector": selector})
         js = f"{cu_helpers.AB_FIND_TEXT_WALK_JS}({arg_json})"
@@ -3583,7 +3574,8 @@ def app_browser(action: str, url: str | None = None, tab: int | None = None, sel
             raise RuntimeError(f"No element matches {selector!r}")
         body = "\n".join(ln.strip() for ln in str(body).splitlines() if ln.strip())
         more = f"\n... [{len(body) - max_chars} more chars: read with a selector]" if len(body) > max_chars else ""
-        return f"{_ab_state(ctx, t)}\n{body[:max_chars]}{more}"
+        prefix = f"{_ab_state(ctx, t)}\n" if include_state else ""
+        return f"{prefix}{body[:max_chars]}{more}"
     if action == "snapshot":
         snap = _ab_eval(ctx, t, f"{cu_helpers.DOM_SNAPSHOT_JS}({json.dumps({'selector': selector, 'query': text, 'maxElements': 150, 'startRef': ctx['next_ref']})})", read_only=True)
         if isinstance(snap, dict) and snap.get("nextRef"):
@@ -3606,21 +3598,44 @@ def app_browser(action: str, url: str | None = None, tab: int | None = None, sel
         if oopif_n > 0:
             snap_txt += (f"\n[Note: {oopif_n} cross-origin OOPIF iframe(s) detected; snapshot refs cover same-origin DOM only. "
                          f"Use action='read'(selector=...) or open the iframe URL directly to inspect cross-origin frames.]")
-        return f"{_ab_state(ctx, t)}\n{snap_txt}"
+        prefix = f"{_ab_state(ctx, t)}\n" if include_state else ""
+        return f"{prefix}{snap_txt}"
     if action == "screenshot":
-        res_shot = _ab_screenshot(ctx, mode, t, int(max_dim), region, bool(som), full_page=bool(full_page))
+        if mode == "chrome" and t.get("windowState") == "minimized":
+            if t.get("isAgentWindow") and t.get("windowId") is not None:
+                try:
+                    _cb_call("restore_window", windowId=t["windowId"])
+                    t["windowState"] = "normal"
+                    _sleep(0.08)
+                except RuntimeError as exc:
+                    if "unknown op" in str(exc).lower():
+                        try:
+                            _cb_call("activate", tabId=t["tabId"])
+                            t["windowState"] = "normal"
+                            _sleep(0.08)
+                        except Exception:
+                            raise RuntimeError(
+                                "Target Chrome window is minimized (compositor paused, screenshot would hang). "
+                                "Use action='snapshot' or action='read', or action='activate' first."
+                            ) from exc
+                    else:
+                        raise
+            elif not force:
+                raise RuntimeError("Target Chrome window is minimized (compositor paused, screenshot would hang). "
+                                   "Use action='snapshot' or action='read', or action='activate' first.")
+        res_shot = _ab_screenshot(ctx, mode, t, int(max_dim), region, bool(som),
+                                  full_page=bool(full_page), include_state=include_state)
         if emu_note:
             res_shot[-1]["text"] += f"\n{emu_note}"
         return res_shot
-    if mode == "app" and action in ("click", "hover", "type", "press") and not _ab_shown(ctx, t):
-        raise RuntimeError(f"Tab {_ab_state(ctx, t)} is not shown in the pane; clicks/keys do not reach hidden tabs.")
     if action == "click":
         n_clicks = max(1, min(int(clicks or 1), 3)) if int(clicks or 1) > 1 else (2 if double else 1)
         if ref is not None or selector or text:
             hit = _ab_resolve_target(ctx, t, ref, selector, text, index)
             if hit.get("occludedBy"):
                 raise RuntimeError(f"Element {hit.get('label')!r} is covered/occluded by '{hit['occludedBy']}': dismiss modal/overlay first")
-            _sleep(0.1)
+            if ref is None and not selector:
+                _sleep(0.02)
             _ab_mouse(ctx, t, hit["x"], hit["y"], count=n_clicks)
             what = f"<{hit['tag']}> '{hit['label']}'"
         elif x is not None and y is not None:
@@ -3632,23 +3647,28 @@ def app_browser(action: str, url: str | None = None, tab: int | None = None, sel
             what = f"({x}, {y})"
         else:
             raise ValueError("click needs ref, selector, text, or x+y from a screenshot")
-        new = _ab_wait_new(mode, before, 1.0)
+        before = before_ids if before_ids is not None else set()
+        new = _ab_wait_new(mode, before, 0.05 if in_batch else 1.0, expect_new=False, quick=in_batch)
         if new:
+            if mode == "chrome":
+                _cb_guard_tab(new, "open", force=force)
             ctx["last"] = new["id"]
+            if batch_ref is not None:
+                batch_ref["new_tab"] = new
             _ab_wait_load(ctx, new, 15)
-            return f"Clicked {what}; opened NEW tab (now active). {_ab_state(ctx, new)}"
+            return f"Clicked {what}; opened NEW tab (now active)." + (f" {_ab_state(ctx, new)}" if include_state else "")
         _ab_wait_load(ctx, t, 8)
-        return f"Clicked {what}. {_ab_state(ctx, t)}"
+        return _st(f"Clicked {what}.")
     if action == "hover":
         if ref is not None or selector or text:
             hit = _ab_resolve_target(ctx, t, ref, selector, text, index)
             _ab_cdp(ctx, t, "Input.dispatchMouseEvent", type="mouseMoved", x=hit["x"], y=hit["y"])
-            return f"Hovered <{hit['tag']}> '{hit['label']}'. {_ab_state(ctx, t)}"
+            return _st(f"Hovered <{hit['tag']}> '{hit['label']}'.")
         if x is not None and y is not None and t["id"] in ctx["factor"]:
             f = ctx["factor"][t["id"]]
             ox, oy = ctx["origin"].get(t["id"], (0.0, 0.0))
             _ab_cdp(ctx, t, "Input.dispatchMouseEvent", type="mouseMoved", x=ox + x * f, y=oy + y * f)
-            return f"Hovered ({x}, {y}). {_ab_state(ctx, t)}"
+            return _st(f"Hovered ({x}, {y}).")
         raise ValueError("hover needs ref, selector, text, or x+y from a screenshot")
     if action == "type":
         if text is None:
@@ -3675,14 +3695,14 @@ def app_browser(action: str, url: str | None = None, tab: int | None = None, sel
         if enter:
             _ab_key(ctx, t, "Enter")
             _ab_wait_load(ctx, t, 8)
-        return f"Typed {'<password>' if is_pwd else f'{len(text)} chars'}{' + Enter' if enter else ''}. {_ab_state(ctx, t)}"
+        return _st(f"Typed {'<password>' if is_pwd else f'{len(text)} chars'}{' + Enter' if enter else ''}.")
     if action == "select":
         if text is None:
             raise ValueError("select needs text (option label or value)")
         res = _ab_eval(ctx, t, f"{cu_helpers.SELECT_OPTION_JS}({json.dumps({'ref': ref, 'selector': selector, 'value': text})})")
         if isinstance(res, dict) and res.get("error"):
             raise RuntimeError(f"{res['error']}: {res.get('available', '')}")
-        return f"Selected option {res.get('text')!r} ({res.get('value')!r}). {_ab_state(ctx, t)}"
+        return _st(f"Selected option {res.get('text')!r} ({res.get('value')!r}).")
     if action == "upload":
         raw_files = files if files is not None else ([text] if text else [url] if url else [])
         file_list = [raw_files] if isinstance(raw_files, str) else list(raw_files or [])
@@ -3695,7 +3715,7 @@ def app_browser(action: str, url: str | None = None, tab: int | None = None, sel
         hit = _ab_resolve_target(ctx, t, ref, selector or "input[type=file]", text, index)
         if mode == "chrome":
             res = _cb_call("upload", tabId=t["tabId"], files=abs_files, clickX=hit["x"], clickY=hit["y"])
-            return f"Uploaded {len(abs_files)} file(s) ({res.get('mode', 'ok')}). {_ab_state(ctx, t)}"
+            return _st(f"Uploaded {len(abs_files)} file(s) ({res.get('mode', 'ok')}).")
         ctx["choosers"].pop(t["id"], None)
         _ab_cdp(ctx, t, "Page.setInterceptFileChooserDialog", enabled=True)
         try:
@@ -3711,7 +3731,7 @@ def app_browser(action: str, url: str | None = None, tab: int | None = None, sel
             if not chooser or not chooser.get("backendNodeId"):
                 raise RuntimeError("File chooser did not open after clicking upload target")
             _ab_cdp(ctx, t, "DOM.setFileInputFiles", backendNodeId=chooser["backendNodeId"], files=abs_files)
-            return f"Uploaded {len(abs_files)} file(s). {_ab_state(ctx, t)}"
+            return _st(f"Uploaded {len(abs_files)} file(s).")
         finally:
             try:
                 _ab_cdp(ctx, t, "Page.setInterceptFileChooserDialog", enabled=False)
@@ -3721,28 +3741,32 @@ def app_browser(action: str, url: str | None = None, tab: int | None = None, sel
         if not key:
             raise ValueError("press needs key, e.g. Enter, Tab, Escape, ArrowDown, Control+a")
         _ab_key(ctx, t, key)
-        _sleep(0.2)
-        return f"Pressed {key}. {_ab_state(ctx, t)}"
+        _sleep(0.05 if in_batch else 0.2)
+        return _st(f"Pressed {key}.")
     if action == "scroll":
         sx, sy = (x, y) if (x is not None and y is not None) else (None, None)
         if ref is not None or selector:
             hit = _ab_resolve_target(ctx, t, ref, selector, None, index)
             sx, sy = hit["x"], hit["y"]
         if sx is None:
-            vp = _ab_eval(ctx, t, "[window.innerWidth / 2, window.innerHeight / 2]", 3) or [400, 300]
+            vp = _ab_eval(ctx, t, "[window.innerWidth / 2, window.innerHeight / 2]", 3, read_only=True) or [400, 300]
             sx, sy = vp[0], vp[1]
         elif t["id"] in ctx["factor"] and ref is None and not selector:
             ox, oy = ctx["origin"].get(t["id"], (0.0, 0.0))
             sx, sy = ox + sx * ctx["factor"][t["id"]], oy + sy * ctx["factor"][t["id"]]
         _ab_cdp(ctx, t, "Input.dispatchMouseEvent", type="mouseWheel", x=float(sx), y=float(sy),
                 deltaX=float(dx or 0), deltaY=float(dy))
-        return f"Scrolled (dx={int(dx or 0)}, dy={int(dy)}) at ({int(sx)}, {int(sy)}). {_ab_state(ctx, t)}"
+        return _st(f"Scrolled (dx={int(dx or 0)}, dy={int(dy)}) at ({int(sx)}, {int(sy)}).")
     if action == "wait":
         to_s = max(0.05, min(float(timeout), 60.0))
         if not selector and not text and not network_idle:
-            secs = max(0.05, min(float(timeout), 30.0))
-            _sleep(secs)
-            return f"Waited {secs:.2f}s. {_ab_state(ctx, t)}"
+            if ms is not None:
+                secs = max(0.0, min(float(ms) / 1000.0, float(timeout)))
+            else:
+                secs = max(0.05, min(float(timeout), 30.0))
+            if secs > 0:
+                _sleep(secs)
+            return _st(f"Waited {secs:.2f}s.")
         deadline = time.time() + max(0.5, to_s)
         walk_js = f"{cu_helpers.AB_WAIT_WALK_JS}({json.dumps({'selector': selector, 'text': text})})" if (selector or text) else ""
         idle_last = None
@@ -3787,8 +3811,8 @@ def app_browser(action: str, url: str | None = None, tab: int | None = None, sel
                 what = f"{selector or text!r}{where_note}" if (selector or text) else "network idle"
                 if (selector or text) and network_idle:
                     what = f"{selector or text!r}{where_note} + network idle"
-                return f"Ready ({what}). {_ab_state(ctx, t)}"
-            _sleep(0.25 if network_idle else 0.35)
+                return _st(f"Ready ({what}).")
+            _sleep(0.08 if network_idle else 0.15)
         target_desc = selector or text or "network idle"
         raise RuntimeError(f"{target_desc!r} did not appear/settle within {timeout}s")
     if action == "close":
@@ -3813,8 +3837,164 @@ def app_browser(action: str, url: str | None = None, tab: int | None = None, sel
         res = _ab_eval(ctx, t, expr, max(5.0, float(timeout)))
         out = json.dumps(res, ensure_ascii=False, default=str)
         return out[:max_chars] + ("..." if len(out) > max_chars else "")
+    raise ValueError("action must be open, tabs, activate, read, snapshot, screenshot, click, hover, type, select, "
+                     "upload, dialog, press, scroll, wait, back, forward, reload, logs, downloads, batch, viewport, close, done or eval")
+
+
+def app_browser(action: str, url: str | None = None, tab: int | None = None, selector: str | None = None,
+                text: str | None = None, index: int = 0, x: float | None = None, y: float | None = None,
+                key: str | None = None, script: str | None = None, max_chars: int = 4000, clear: bool = False,
+                enter: bool = False, new_tab: bool = False, timeout: float = 10.0, dy: int = 600,
+                max_dim: int = 1280, double: bool = False, mode: str = "app", ref: int | None = None,
+                som: bool = False, region: list | None = None, clicks: int = 1, dx: int = 0,
+                files: list | str | None = None, accept: bool = True, log_filter: str | None = None,
+                all_resources: bool = False, log_limit: int = 40, steps: list | str | None = None,
+                actions: list | str | None = None, force: bool = False, new_window: bool = False,
+                code: str | None = None, errors_only: bool = False, network_idle: bool = False,
+                full_page: bool = False, viewport: list | None = None, device: str | None = None,
+                ms: int | float | None = None, tab_id: int | str | None = None):
+    if steps is None and actions is not None:
+        steps = actions
+    ctx = _AB_CTX[mode]
+    where = "the user's Chrome (background tab)" if mode == "chrome" else "the Antigravity built-in browser (right-hand pane)"
+    if action == "done":
+        if mode != "chrome":
+            return "Released built-in browser session."
+        detached = 0
+        own = _cb_own()
+        try:
+            for tid in sorted(own):
+                try:
+                    _cb_call("detach", tabId=tid)
+                    detached += 1
+                except Exception:
+                    pass
+            if tab_id is not None:
+                tgt = _ab_pick_by_id(ctx, mode, tab_id)
+                _cb_call("detach", tabId=tgt["tabId"])
+                detached += 1
+            elif tab is not None:
+                targets = _cb_targets()
+                if 0 <= int(tab) < len(targets):
+                    _cb_call("detach", tabId=targets[int(tab)]["tabId"])
+                    detached += 1
+            elif not own:
+                for row in _cb_call("tabs"):
+                    if row.get("attached"):
+                        _cb_call("detach", tabId=row["tabId"])
+                        detached += 1
+        except RuntimeError:
+            pass
+        ctx["emu"].clear()
+        return f"Released Chrome debugger ({detached} tab(s); debugging bar clears)."
+    if action == "tabs":
+        rows = []
+        for i, t in enumerate(_ab_targets(mode)):
+            tags = []
+            if t.get("focused"):
+                tags.append("[USER_HERE]")
+            if t.get("isAgentWindow"):
+                tags.append("[AGENT_WIN]")
+            cat = t.get("category")
+            if cat == "CALLING":
+                tags.append("[CALLING]")
+            elif t.get("audible") and not t.get("muted"):
+                tags.append("[AUDIBLE]")
+            if cat and cat != "CALLING":
+                tags.append(f"[{cat}]")
+            if t.get("pinned"):
+                tags.append("[PINNED]")
+            if t.get("incognito"):
+                tags.append("[INCOGNITO]")
+            dlg = t.get("dialog") or ctx["dialogs"].get(t["id"])
+            if dlg:
+                tags.append(f"[DIALOG:{dlg.get('type')}]")
+            tag_s = (" ".join(tags) + " ") if tags else ""
+            tid_val = t.get("tabId") if t.get("tabId") is not None else t.get("id")
+            rows.append(f"{i}. [tab_id={tid_val}] {tag_s}{t.get('title', '')[:70]} | {t['url'][:120]}")
+        return "\n".join(rows) if rows else "No browser tab is open (action='open', url=...)."
+    if action == "downloads":
+        if mode != "chrome":
+            return "Downloads listing is supported on chrome_browser; for app_browser check local workspace/Downloads."
+        return _cb_call("downloads")
+    if action == "open":
+        if not url:
+            raise ValueError("open needs url")
+        full_url = _ab_url(url)
+        if mode == "chrome" and not force:
+            dest_cat = cu_helpers.classify_browser_tab(full_url, "")
+            if dest_cat in ("CALLING", "BANKING"):
+                raise PermissionError(
+                    f"[{dest_cat}:BLOCKED] Opening banking/call URL {url[:80]!r} requires user confirmation (pass force=true)."
+                )
+        existing = _ab_targets(mode)
+        if mode == "chrome":
+            last_tab = next((x for x in existing if x["id"] == ctx["last"]), None)
+            if tab is None and tab_id is None and (
+                last_tab is None
+                or last_tab.get("category") in ("CALLING", "BANKING", "PRIVATE_CHAT", "EMAIL")
+                or last_tab.get("focused")
+                or (last_tab.get("audible") and not last_tab.get("muted"))
+            ):
+                new_tab = True
+            has_protected = any(
+                x.get("category") in ("CALLING", "BANKING", "PRIVATE_CHAT")
+                or (x.get("audible") and not x.get("muted"))
+                for x in existing
+            )
+            has_agent_win = any(x.get("isAgentWindow") for x in existing)
+            isolate = bool(new_window or has_protected or has_agent_win)
+        else:
+            isolate = False
+        t = (
+            _ab_new_tab(ctx, mode, full_url, isolate=isolate, new_window=bool(new_window))
+            if (new_tab or new_window or not existing) else None
+        )
+        note = (
+            "in an isolated Chrome window" if (t and t.get("isAgentWindow"))
+            else ("in a new tab" if t else ("in the current tab (a new tab could not be opened)" if new_tab else "in the current tab"))
+        )
+        emu_note = ""
+        if t is None:
+            t = _ab_resolve_tab(ctx, mode, tab, tab_id, force)
+            if mode == "chrome":
+                _cb_guard_tab(t, "open", force=force)
+            _ab_prep(ctx, t, mode)
+            if viewport is not None or device is not None:
+                emu_note = " " + _ab_apply_viewport(ctx, t, mode, viewport, device, force=force)
+            _ab_cdp(ctx, t, "Page.navigate", url=full_url)
+        elif viewport is not None or device is not None:
+            emu_note = " " + _ab_apply_viewport(ctx, t, mode, viewport, device, force=force)
+        ctx["last"] = t["id"]
+        _ab_wait_load(ctx, t, 20)
+        return f"Opened {note} of {where}.{emu_note} {_ab_state(ctx, t)}"
+
+    ctx.pop("_last_targets", None)
+    t = _ab_resolve_tab(ctx, mode, tab, tab_id, force)
+    picked_targets = ctx.pop("_last_targets", None)
+    if mode == "chrome":
+        _cb_guard_tab(t, action, force=force)
+    if action == "activate":
+        ctx["last"] = t["id"]
+        if mode == "chrome":
+            _cb_call("activate", tabId=t["tabId"])
+        else:
+            _ab_cdp(ctx, t, "Page.bringToFront")
+        return f"Activated tab. {_ab_state(ctx, t)}"
+
+    _ab_prep(ctx, t, mode)
+    ctx["last"] = t["id"]
+    emu_note = ""
+    if viewport is not None or device is not None:
+        emu_note = _ab_apply_viewport(ctx, t, mode, viewport, device, force=force)
+        if action == "viewport":
+            return f"{emu_note} {_ab_state(ctx, t)}"
+    elif action == "viewport":
+        raise ValueError("viewport action requires viewport=[w, h] or device='mobile'|'desktop'|'reset'")
+
     if action == "batch":
-        allowed = {"snapshot", "click", "type", "select", "hover", "press", "scroll", "wait", "read", "logs", "screenshot", "dialog"}
+        allowed = {"snapshot", "click", "type", "select", "hover", "press", "scroll", "wait",
+                   "read", "logs", "screenshot", "dialog", "eval", "activate"}
         if isinstance(steps, str):
             try:
                 steps = json.loads(steps)
@@ -3824,6 +4004,9 @@ def app_browser(action: str, url: str | None = None, tab: int | None = None, sel
             raise ValueError("batch needs steps=[...] with 1..8 steps")
         out_log = []
         image_blocks = []
+        t_cur = t
+        known_ids = {x["id"] for x in picked_targets} if picked_targets is not None else None
+        shown_checked = False
         for idx, st in enumerate(steps, 1):
             if not isinstance(st, dict):
                 raise ValueError(f"batch step {idx}: step must be an object")
@@ -3831,26 +4014,65 @@ def app_browser(action: str, url: str | None = None, tab: int | None = None, sel
             if act not in allowed:
                 raise ValueError(f"batch step {idx}: action {act!r} not allowed (safe actions only: {sorted(allowed)})")
             if st.get("expect_url"):
-                cur_u = _ab_eval(ctx, t, "location.href", 3, read_only=True) or ""
+                cur_u = _ab_eval(ctx, t_cur, "location.href", 3, read_only=True) or ""
                 if st["expect_url"].lower() not in cur_u.lower():
                     out_log.append(f"Step {idx} aborted: URL {cur_u!r} does not contain {st['expect_url']!r}")
                     break
             if st.get("expect_selector"):
-                if not _ab_eval(ctx, t, f"!!document.querySelector({json.dumps(st['expect_selector'])})", 3, read_only=True):
+                if not _ab_eval(ctx, t_cur, f"!!document.querySelector({json.dumps(st['expect_selector'])})", 3, read_only=True):
                     out_log.append(f"Step {idx} aborted: expect_selector {st['expect_selector']!r} missing")
                     break
             kw = {k: v for k, v in st.items() if k not in ("action", "expect_url", "expect_selector")}
-            if act == "wait":
-                ms_v = kw.pop("ms", None)
-                sec_v = kw.pop("seconds", None)
-                if "timeout" not in kw:
+            step_force = bool(kw.pop("force", force))
+            step_tab = kw.pop("tab", None)
+            step_tab_id = kw.pop("tab_id", None)
+            if step_tab is not None or step_tab_id is not None:
+                t_next = _ab_resolve_tab(ctx, mode, step_tab, step_tab_id, step_force)
+                if mode == "chrome":
+                    _cb_guard_tab(t_next, act, force=step_force)
+                _ab_prep(ctx, t_next, mode)
+                t_cur = t_next
+                ctx["last"] = t_cur["id"]
+                shown_checked = False
+            elif mode == "chrome":
+                _cb_guard_tab(t_cur, act, force=step_force)
+            if act == "activate":
+                ctx["last"] = t_cur["id"]
+                if mode == "chrome":
+                    _cb_call("activate", tabId=t_cur["tabId"])
+                    t_cur["focused"] = True
+                    t_cur["windowState"] = "normal"
+                else:
+                    _ab_cdp(ctx, t_cur, "Page.bringToFront")
+                r = "Activated tab."
+            else:
+                if mode == "app" and act in ("click", "hover", "type", "press") and not shown_checked:
+                    if not _ab_shown(ctx, t_cur):
+                        raise RuntimeError(f"Tab {_ab_state(ctx, t_cur)} is not shown in the pane; clicks/keys do not reach hidden tabs.")
+                    shown_checked = True
+                if act == "wait":
+                    ms_v = kw.pop("ms", None)
+                    sec_v = kw.pop("seconds", None)
                     if ms_v is not None:
-                        kw["timeout"] = max(0.05, float(ms_v) / 1000.0)
-                    elif sec_v is not None:
+                        kw["ms"] = ms_v
+                    elif sec_v is not None and "timeout" not in kw:
                         kw["timeout"] = max(0.05, float(sec_v))
-            if force and "force" not in kw:
-                kw["force"] = True
-            r = app_browser(act, tab=tab, mode=mode, **kw)
+                if act == "click" and known_ids is None:
+                    known_ids = {x["id"] for x in _ab_targets(mode)}
+                batch_ref: dict = {"new_tab": None}
+                r = _ab_exec_step(
+                    ctx, mode, t_cur, act,
+                    include_state=False, in_batch=True,
+                    before_ids=known_ids if act == "click" else None,
+                    batch_ref=batch_ref, force=step_force, **kw,
+                )
+                if batch_ref.get("new_tab") is not None:
+                    t_cur = batch_ref["new_tab"]
+                    if known_ids is not None:
+                        known_ids.add(t_cur["id"])
+                    ctx["last"] = t_cur["id"]
+                    _ab_prep(ctx, t_cur, mode)
+                    shown_checked = False
             if isinstance(r, list):
                 imgs = [b for b in r if isinstance(b, dict) and b.get("type") == "image"]
                 txts = [b.get("text", "") for b in r if isinstance(b, dict) and b.get("type") == "text"]
@@ -3859,12 +4081,27 @@ def app_browser(action: str, url: str | None = None, tab: int | None = None, sel
             else:
                 summary = str(r).splitlines()[0][:120]
             out_log.append(f"{idx}. {act}: {summary}")
-        text_out = "\n".join(out_log) + f"\n{_ab_state(ctx, t)}"
+        text_out = "\n".join(out_log) + f"\n{_ab_state(ctx, t_cur)}"
         if image_blocks:
             return [*image_blocks, {"type": "text", "text": text_out}]
         return text_out
-    raise ValueError("action must be open, tabs, activate, read, snapshot, screenshot, click, hover, type, select, "
-                     "upload, dialog, press, scroll, wait, back, forward, reload, logs, downloads, batch, viewport, close, done or eval")
+
+    if mode == "app" and action in ("click", "hover", "type", "press") and not _ab_shown(ctx, t):
+        raise RuntimeError(f"Tab {_ab_state(ctx, t)} is not shown in the pane; clicks/keys do not reach hidden tabs.")
+    before = None
+    if action == "click":
+        before = {x["id"] for x in picked_targets} if picked_targets is not None else {x["id"] for x in _ab_targets(mode)}
+    return _ab_exec_step(
+        ctx, mode, t, action,
+        url=url, selector=selector, text=text, index=index, x=x, y=y, key=key,
+        script=script, max_chars=max_chars, clear=clear, enter=enter, timeout=timeout,
+        dy=dy, max_dim=max_dim, double=double, ref=ref, som=som, region=region,
+        clicks=clicks, dx=dx, files=files, accept=accept, log_filter=log_filter,
+        all_resources=all_resources, log_limit=log_limit, force=force, code=code,
+        errors_only=errors_only, network_idle=network_idle, full_page=full_page,
+        viewport=viewport, device=device, ms=ms,
+        include_state=True, in_batch=False, before_ids=before, emu_note=emu_note,
+    )
 
 
 # ---------------------------------------------------------------- Macros (record & replay)
@@ -4368,7 +4605,10 @@ _DESKTOP_BATCH_STEP = {
 }
 
 _AB_COMMON_PROPS = {
-    "url": {"type": "string"}, "tab": _INT, "new_tab": {"type": "boolean"}, "selector": {"type": "string"},
+    "url": {"type": "string"}, "tab": _INT,
+    "tab_id": {"type": "string",
+               "description": "Stable Chrome tabId or CDP targetId (preferred over positional tab=N when tabs open/close)"},
+    "new_tab": {"type": "boolean"}, "selector": {"type": "string"},
     "ref": {"type": "integer", "description": "Element #N from action='snapshot'"},
     "text": {"type": "string", "description": "click/hover: visible text; type: text to type (Vietnamese-safe); "
                                               "select: option text/value; wait: text to wait for"},
@@ -4378,6 +4618,8 @@ _AB_COMMON_PROPS = {
     "dy": _INT, "dx": _INT, "script": {"type": "string"},
     "code": {"type": "string", "description": "eval: alias for script"},
     "timeout": {"type": "number"},
+    "ms": {"type": "number",
+           "description": "Milliseconds to wait when action='wait' without selector/text/network_idle"},
     "network_idle": {"type": "boolean", "default": False,
                      "description": "wait: poll until document.readyState==='complete' and network resources settle for >=500ms"},
     "som": {"type": "boolean", "description": "screenshot: overlay [#N] Set-of-Mark badges on interactive elements"},
@@ -4398,7 +4640,7 @@ _AB_COMMON_PROPS = {
                     "description": "logs: return only console errors/warnings/pageerrors and failed/HTTP>=400 network entries"},
     "log_limit": {"type": "integer", "default": 40},
     "steps": {"type": "array", "items": {"type": "object"},
-              "description": "batch: list of 1..8 step objects {'action': ..., ...} (also accepts JSON-stringified list)"},
+              "description": "batch: list of 1..8 step objects {'action': ..., ...} (allows snapshot, click, type, select, hover, press, scroll, wait, read, logs, screenshot, dialog, eval, activate; also accepts JSON-stringified list)"},
     "actions": {"type": "array", "items": {"type": "object"},
                 "description": "Alias for steps in batch"},
     "max_chars": {"type": "integer", "default": 4000}, "max_dim": _MAXDIM,
@@ -4586,21 +4828,21 @@ TOOLS = [
            "log_limit": {"type": "integer", "default": 40}, "clear_logs": {"type": "boolean"},
            "auto_launch": _AUTOLAUNCH}),
     _tool("app_browser", "The Antigravity app's OWN built-in browser (right-hand pane, its own profile, works without "
-                         "touching the desktop). Actions: open (url; new_tab), tabs, activate, snapshot (numbered #N "
+                         "touching the desktop). Actions: open (url; new_tab), tabs (reports tab_id=...), activate, snapshot (numbered #N "
                          "DOM tree across same-origin iframes/shadow roots), read, screenshot (som=true stamps [#N] "
                          "badges; full_page=true; region=[x1,y1,x2,y2] zooms 1:1), click (ref | text | selector | x,y; clicks=2/3), "
                          "hover, type (ref | selector, text - Vietnamese-safe & React-safe), select (<select> option), "
-                         "upload (files), press (key), scroll (dx/dy), wait (selector | text | network_idle=true), "
+                         "upload (files), press (key), scroll (dx/dy), wait (selector | text | network_idle=true | ms), "
                          "back, forward, reload, close, eval (script/code), dialog (accept), logs (errors_only=true), "
-                         "viewport (viewport=[w,h] | device='mobile'|'desktop'|'reset'), batch (steps).",
+                         "viewport (viewport=[w,h] | device='mobile'|'desktop'|'reset'), batch (steps: allows snapshot, click, type, select, hover, press, scroll, wait, read, logs, screenshot, dialog, eval, activate). Prefer tab_id= over positional tab=N.",
           {"action": {"type": "string", "enum": _AB_ACTIONS_CORE}, **_AB_COMMON_PROPS}, ["action"]),
     _tool("chrome_browser", "The USER'S OWN Chrome (logged-in accounts: Gmail, Zalo, tax, public services...) driven "
                             "in background tabs by Agy Chrome Bridge without taking mouse/keyboard. Always try THIS "
                             "before desktop UIA on the user's Chrome. 'tabs' flags [USER_HERE], [AGENT_WIN], [CALLING], "
-                            "[AUDIBLE], [PRIVATE_CHAT], [BANKING], [EMAIL]. 'open' isolates into a separate background "
-                            "Chrome window ([AGENT_WIN]) whenever call/audio/chat/banking tabs exist or new_window=true; "
-                            "viewport/device emulation is blocked on non-[AGENT_WIN] tabs unless force=true; "
-                            "sensitive/calling/active tabs are protected unless force=true (only after user confirms).",
+                            "[AUDIBLE], [PRIVATE_CHAT], [BANKING], [EMAIL] and reports tab_id=... (prefer tab_id= over positional tab=N). "
+                            "'open' isolates into a separate background Chrome window ([AGENT_WIN]) whenever call/audio/chat/banking tabs exist or new_window=true; "
+                            "minimized [AGENT_WIN] windows auto-restore cleanly on screenshot; viewport/device emulation is blocked on non-[AGENT_WIN] tabs unless force=true; "
+                            "sensitive/calling/active tabs are protected unless force=true (only after user confirms). Supports ms= on wait and eval/activate/screenshot/dialog in batch.",
           {"action": {"type": "string", "enum": _AB_ACTIONS_CORE + ["downloads", "done"]},
            **_AB_COMMON_PROPS,
            "new_window": {"type": "boolean", "default": False,
@@ -4628,7 +4870,7 @@ SERVER_INSTRUCTIONS = """agy-computer-use: observe -> act -> verify, one step at
 4. Verify: after anything that changes state, observe again or wait_for(query) - never chain blind key sequences on an unseen state.
 5. Vision fallback (games, canvas, custom-drawn UI, unclear labels): call capture_window(hwnd, include_grid=true) (or include_som=true, which auto-draws a 3-tier coordinate grid when 0 UIA elements exist; shot_id tracks live HWND bounds post-focus); pass ocr_region=[x1,y1,x2,y2] and/or ocr_query='...' (or ocr=true / ocr_after=true) to read menu/button text + exact (x,y) click coords straight in TextContent without an extra read_file turn; act with desktop_batch(steps=[...], ref_size=[w,h], ocr_region=[...]) (supports click_ocr/wait_ocr/set_value; method='unicode' + clear_backspaces + focus_delay_ms=150 for game inputs). For >= 5 repetitive items on canvas/games, inspect item #1 once via MCP then run a local scratch script with `cu_batch_runner.BatchSession` instead of looping 50+ turns through the model.
 6. Prefer elements/refs over raw coordinates. Up to 4 recent window ref tables are retained simultaneously; stale refs from closed controls are rejected.
-7. Web pages: use app_browser (Antigravity's right-hand pane browser) by default - prefer action='snapshot' -> ref=N (or screenshot som=true / full_page=true; viewport/device='mobile'|'desktop'|'reset'; wait network_idle=true; logs errors_only=true) before click/type/select/upload/batch. For the USER'S OWN Chrome or logged-in accounts: ALWAYS try chrome_browser first; 'tabs' marks [CALLING], [AUDIBLE], [PRIVATE_CHAT], [BANKING], [USER_HERE], [AGENT_WIN], and 'open' auto-isolates into a separate window when a call/audio/chat tab exists. cdp_list_tabs/cdp_action only works on a debug-port Chrome.
+7. Web pages: use app_browser (Antigravity's right-hand pane browser) by default - prefer action='snapshot' -> ref=N (or screenshot som=true / full_page=true; viewport/device='mobile'|'desktop'|'reset'; wait network_idle=true / ms=...; logs errors_only=true; batch allows eval/activate/screenshot/dialog; prefer tab_id= over positional tab=N) before click/type/select/upload/batch. For the USER'S OWN Chrome or logged-in accounts: ALWAYS try chrome_browser first; 'tabs' marks [CALLING], [AUDIBLE], [PRIVATE_CHAT], [BANKING], [USER_HERE], [AGENT_WIN] with tab_id=..., 'open' auto-isolates into a separate window when a call/audio/chat tab exists, and minimized [AGENT_WIN] windows auto-restore cleanly on screenshot. cdp_list_tabs/cdp_action only works on a debug-port Chrome.
 8. Repeatable workflows: macro(action='start', name=...) -> act (desktop or app_browser/chrome_browser) -> macro(action='stop') -> macro(action='play'|'export_python', name=...).
 9. Privacy & active-user triage: NEVER touch [CALLING] or [BANKING] windows/tabs, NEVER interrupt live [PRIVATE_CHAT] or [USER_BUSY] foreground apps, and NEVER pass force=true on your own. Complete independent parts elsewhere (e.g. [AGENT_WIN] or app_browser); if a blocked call/chat/bank/focus step cannot run safely, pause ONLY that step, put it in your report, and ask when the user has a free hand. ESC aborts all input."""
 
@@ -4902,10 +5144,10 @@ def _dispatch(name: str, a: dict):
     if name == "cdp_action":
         return cdp_execute(**a)
     if name in ("app_browser", "chrome_browser"):
-        keys = ("url", "tab", "selector", "text", "index", "x", "y", "key", "script", "code", "max_chars", "clear",
-                "enter", "new_tab", "timeout", "dy", "dx", "max_dim", "double", "ref", "som", "region", "clicks",
-                "files", "accept", "log_filter", "all_resources", "errors_only", "log_limit", "steps", "actions",
-                "force", "new_window", "network_idle", "full_page", "viewport", "device")
+        keys = ("url", "tab", "tab_id", "selector", "text", "index", "x", "y", "key", "script", "code", "max_chars",
+                "clear", "enter", "new_tab", "timeout", "ms", "dy", "dx", "max_dim", "double", "ref", "som", "region",
+                "clicks", "files", "accept", "log_filter", "all_resources", "errors_only", "log_limit", "steps",
+                "actions", "force", "new_window", "network_idle", "full_page", "viewport", "device")
         mode = "chrome" if name == "chrome_browser" else "app"
         return app_browser(a["action"], mode=mode, **{k: a[k] for k in keys if a.get(k) is not None})
     if name == "macro":

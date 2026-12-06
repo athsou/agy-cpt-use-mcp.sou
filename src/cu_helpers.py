@@ -269,6 +269,11 @@ def draw_grid_pil(img, step: int = 0):
     return Image.alpha_composite(base, overlay).convert("RGB")
 
 
+def save_png_fast(img, path_or_buf) -> None:
+    """Save lossless PNG quickly using zlib compress_level=1 (avoids slow default/optimize=True)."""
+    img.save(path_or_buf, format="PNG", compress_level=1)
+
+
 # ---------------------------------------------------------------- Local WinRT OCR worker (Windows.Media.Ocr)
 _PS_WINRT_OCR_WORKER = r"""
 [Console]::InputEncoding = [System.Text.Encoding]::UTF8
@@ -307,6 +312,12 @@ while (($line = [Console]::In.ReadLine()) -ne $null) {
     if (-not $line.Trim()) { continue }
     try {
         $req = ConvertFrom-Json $line
+        if ($req.ping) {
+            $out = @{ ok = $true; items = @() } | ConvertTo-Json -Compress
+            [Console]::Out.WriteLine($out)
+            [Console]::Out.Flush()
+            continue
+        }
         $eng = $defaultEngine
         if ($req.lang) {
             try {
@@ -389,6 +400,53 @@ def _stop_ocr_worker() -> None:
 
 
 atexit.register(_stop_ocr_worker)
+shutdown_ocr_worker = _stop_ocr_worker
+
+
+def _spawn_ocr_worker_locked():
+    proc = _OCR_STATE.get("proc")
+    if proc is None or proc.poll() is not None:
+        proc = subprocess.Popen(
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", _PS_WINRT_OCR_WORKER],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            encoding="utf-8",
+            creationflags=0x08000000,
+        )
+        _OCR_STATE["proc"] = proc
+    return proc
+
+
+def warm_ocr_worker(lang: str = "", blocking: bool = False, timeout_s: float = 10.0) -> bool:
+    """Pre-spawn the persistent WinRT OCR PowerShell worker (non-blocking by default)."""
+    def _boot() -> bool:
+        try:
+            with _OCR_LOCK:
+                proc = _spawn_ocr_worker_locked()
+                if blocking:
+                    req = json.dumps({"ping": True, "lang": lang or ""}, ensure_ascii=False)
+                    proc.stdin.write(req + "\n")
+                    proc.stdin.flush()
+                    raw_line = _readline_with_timeout(proc.stdout, timeout_s)
+                    if not raw_line:
+                        _stop_ocr_worker()
+                        return False
+                    resp = json.loads(raw_line)
+                    return bool(resp.get("ok"))
+            return True
+        except Exception:
+            if blocking:
+                with _OCR_LOCK:
+                    _stop_ocr_worker()
+            return False
+
+    if blocking:
+        return _boot()
+    t = threading.Thread(target=_boot, daemon=True)
+    t.start()
+    return True
 
 
 def _norm_ocr_text(text: str) -> str:
@@ -478,23 +536,16 @@ def ocr_image_pil(img, region: list | tuple | None = None, lang: str = "",
     bg_rgb = work.getpixel((0, 0))
     work = ImageOps.expand(work, border=pad, fill=bg_rgb)
 
-    tmp_png = Path(tempfile.gettempdir()) / f"agy_ocr_{os.getpid()}_{threading.get_ident()}.png"
+    tmp_img = Path(tempfile.gettempdir()) / f"agy_ocr_{os.getpid()}_{threading.get_ident()}.bmp"
     try:
-        work.save(tmp_png, format="PNG", compress_level=1)
+        try:
+            work.save(tmp_img, format="BMP")
+        except Exception:
+            tmp_img = tmp_img.with_suffix(".png")
+            save_png_fast(work, tmp_img)
         with _OCR_LOCK:
-            proc = _OCR_STATE.get("proc")
-            if proc is None or proc.poll() is not None:
-                proc = subprocess.Popen(
-                    ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", _PS_WINRT_OCR_WORKER],
-                    stdin=subprocess.PIPE,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.DEVNULL,
-                    text=True,
-                    encoding="utf-8",
-                    creationflags=0x08000000,
-                )
-                _OCR_STATE["proc"] = proc
-            req = json.dumps({"path": str(tmp_png), "lang": lang or ""}, ensure_ascii=False)
+            proc = _spawn_ocr_worker_locked()
+            req = json.dumps({"path": str(tmp_img), "lang": lang or ""}, ensure_ascii=False)
             proc.stdin.write(req + "\n")
             proc.stdin.flush()
             try:
@@ -507,7 +558,7 @@ def ocr_image_pil(img, region: list | tuple | None = None, lang: str = "",
                 raise RuntimeError("WinRT OCR worker exited unexpectedly")
             resp = json.loads(raw_line)
     finally:
-        tmp_png.unlink(missing_ok=True)
+        tmp_img.unlink(missing_ok=True)
 
     if not resp.get("ok"):
         raise RuntimeError(f"WinRT OCR failed: {resp.get('error', 'unknown error')}")
@@ -987,6 +1038,22 @@ SOM_OVERLAY_JS = r"""(boxes => {
 
 SOM_CLEAR_JS = "document.getElementById('__agy_som_layer')?.remove(); true"
 
+AB_RAF_SETTLE_JS = "new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))"
+
+SOM_SNAPSHOT_AND_MARK_JS = r"""(opts => {
+  const snap = (""" + DOM_SNAPSHOT_JS + r""")(opts || {});
+  if (snap && snap.error) return snap;
+  const boxes = (snap && snap.items) || [];
+  (""" + SOM_OVERLAY_JS + r""")(boxes);
+  if (!boxes.length) return { items: boxes, nextRef: snap.nextRef, count: 0, marked: 0 };
+  return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve({
+    items: boxes,
+    nextRef: snap.nextRef,
+    count: boxes.length,
+    marked: boxes.length,
+  }))));
+})"""
+
 AB_FIND_TEXT_WALK_JS = r"""(q => {
 """ + _DOM_LIB_JS + r"""
   const opts = q || {};
@@ -1333,8 +1400,6 @@ def classify_desktop_window(proc: str, title: str = "", browser_url: str = "") -
 
 # ---------------------------------------------------------------- Privilege, UI region presets & Macro-to-Python
 _SCRIPTS_DIR = Path(__file__).resolve().parent
-
-
 def _default_ui_regions_path() -> Path:
     local = _SCRIPTS_DIR / "ui_regions.json"
     if local.is_file():

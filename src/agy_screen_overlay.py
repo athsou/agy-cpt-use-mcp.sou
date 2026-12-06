@@ -12,6 +12,8 @@ Codex-inspired minimal UI:
 - Global ESC monitor (respects synthetic ESC marker) & parent-PID watchdog.
 """
 
+from __future__ import annotations
+
 import argparse
 import ctypes
 from ctypes import wintypes
@@ -20,7 +22,15 @@ import os
 import sys
 import time
 
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+_PIL_MODS = None
+
+
+def _pil():
+    global _PIL_MODS
+    if _PIL_MODS is None:
+        from PIL import Image, ImageDraw, ImageFilter, ImageFont
+        _PIL_MODS = (Image, ImageDraw, ImageFilter, ImageFont)
+    return _PIL_MODS
 
 u32 = ctypes.WinDLL("user32", use_last_error=True)
 g32 = ctypes.WinDLL("gdi32", use_last_error=True)
@@ -241,6 +251,7 @@ def _process_alive(pid: int) -> bool:
 
 
 def _load_font(size_px: int, semibold: bool = False) -> ImageFont.FreeTypeFont:
+    _, _, _, ImageFont = _pil()
     fonts_dir = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")
     candidates = ["seguisb.ttf", "segoeuib.ttf", "segoeui.ttf"] if semibold else ["segoeui.ttf", "seguisb.ttf"]
     for name in candidates:
@@ -271,9 +282,10 @@ def _truncate_text(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.FreeTyp
 
 def _build_edge_frame(width: int, height: int, scale: float) -> Image.Image:
     """Build a whisper-thin perimeter hairline + velvety inward ambient edge glow."""
+    Image, ImageDraw, _, _ = _pil()
     # Cool Codex-inspired gradient color map (soft sky-blue -> periwinkle indigo -> sky-blue)
     stops = [(86, 156, 255), (124, 140, 255), (84, 178, 255)]
-    gw, gh = 64, 32
+    gw, gh = 32, 16
     grad = Image.new("RGB", (gw, gh))
     gpx = grad.load()
     for x in range(gw):
@@ -309,12 +321,13 @@ def _build_edge_frame(width: int, height: int, scale: float) -> Image.Image:
     # Crisp thin outer hairline hugging screen edges (subtle 44% alpha, never harsh neon)
     adraw.rectangle([0, 0, width - 1, height - 1], outline=112, width=hairline_w)
 
-    r_band, g_band, b_band = color_layer.split()
-    return Image.merge("RGBA", (r_band, g_band, b_band, alpha))
+    color_layer.putalpha(alpha)
+    return color_layer
 
 
 def _render_capsule_patch(width: int, height: int, scale: float, keycap_rect: tuple[int, int, int, int]) -> tuple[Image.Image, int, int]:
     """Render supersampled frosted-slate pill + soft Gaussian drop shadow."""
+    Image, ImageDraw, ImageFilter, _ = _pil()
     ss = 4
     pad = round(12 * scale)
     blur_r = round(5.5 * scale)
@@ -364,6 +377,7 @@ def _render_capsule_patch(width: int, height: int, scale: float, keycap_rect: tu
 
 def _compose_pill_patch(title_text: str, screen_w: int, scale: float) -> tuple[Image.Image, dict]:
     """Measure typography cleanly and build the floating capsule + geometry metrics."""
+    Image, ImageDraw, _, _ = _pil()
     pill_h = round(34 * scale)
     pad_l = round(12 * scale)
     pad_r = round(13 * scale)
@@ -466,56 +480,59 @@ def _compose_pill_patch(title_text: str, screen_w: int, scale: float) -> tuple[I
     return patch, metrics
 
 
-def _build_spinner_frames(base_crop: Image.Image, size: int, scale: float, count: int = 24) -> list[bytes]:
-    """Pre-bake 4x-supersampled orbital ring + breathing center core frames as premultiplied BGRa bytes."""
+def _build_spinner_frame(base_crop: Image.Image, size: int, scale: float, idx: int, count: int = 24) -> bytes:
+    """Pre-bake a single 4x-supersampled orbital ring + breathing center core frame as premultiplied BGRa bytes."""
+    Image, ImageDraw, _, _ = _pil()
     ss = 4
     hi_size = size * ss
     cx = cy = hi_size / 2.0
     ring_r = 6.8 * scale * ss
     ring_w = max(2, round(1.55 * scale * ss))
-    frames: list[bytes] = []
 
-    for idx in range(count):
-        phase = idx / count
-        angle_start = phase * 360.0 - 90.0
-        arc_span = 140.0
-        pulse = 0.5 + 0.5 * math.sin(phase * 2.0 * math.pi)
+    phase = idx / count
+    angle_start = phase * 360.0 - 90.0
+    arc_span = 140.0
+    pulse = 0.5 + 0.5 * math.sin(phase * 2.0 * math.pi)
 
-        hi = Image.new("RGBA", (hi_size, hi_size), (0, 0, 0, 0))
-        hdraw = ImageDraw.Draw(hi, "RGBA")
+    hi = Image.new("RGBA", (hi_size, hi_size), (0, 0, 0, 0))
+    hdraw = ImageDraw.Draw(hi, "RGBA")
 
-        # Faint circular track
-        hdraw.ellipse(
-            [cx - ring_r, cy - ring_r, cx + ring_r, cy + ring_r],
-            outline=(148, 163, 184, 42),
-            width=max(2, round(1.2 * scale * ss)),
-        )
+    # Faint circular track
+    hdraw.ellipse(
+        [cx - ring_r, cy - ring_r, cx + ring_r, cy + ring_r],
+        outline=(148, 163, 184, 42),
+        width=max(2, round(1.2 * scale * ss)),
+    )
 
-        # Smooth rotating arc with rounded endcaps
-        arc_box = [cx - ring_r, cy - ring_r, cx + ring_r, cy + ring_r]
-        arc_col = (126, 166, 255, 225)
-        hdraw.arc(arc_box, start=angle_start, end=angle_start + arc_span, fill=arc_col, width=ring_w)
-        cap_r = ring_w / 2.0
-        for deg in (angle_start, angle_start + arc_span):
-            rad = math.radians(deg)
-            ex = cx + ring_r * math.cos(rad)
-            ey = cy + ring_r * math.sin(rad)
-            hdraw.ellipse([ex - cap_r, ey - cap_r, ex + cap_r, ey + cap_r], fill=arc_col)
+    # Smooth rotating arc with rounded endcaps
+    arc_box = [cx - ring_r, cy - ring_r, cx + ring_r, cy + ring_r]
+    arc_col = (126, 166, 255, 225)
+    hdraw.arc(arc_box, start=angle_start, end=angle_start + arc_span, fill=arc_col, width=ring_w)
+    cap_r = ring_w / 2.0
+    for deg in (angle_start, angle_start + arc_span):
+        rad = math.radians(deg)
+        ex = cx + ring_r * math.cos(rad)
+        ey = cy + ring_r * math.sin(rad)
+        hdraw.ellipse([ex - cap_r, ey - cap_r, ex + cap_r, ey + cap_r], fill=arc_col)
 
-        # Breathing inner core + soft aura
-        aura_r = (3.8 + 0.8 * pulse) * scale * ss
-        hdraw.ellipse(
-            [cx - aura_r, cy - aura_r, cx + aura_r, cy + aura_r],
-            fill=(96, 165, 250, round(36 + 34 * pulse)),
-        )
-        dot_r = (2.3 + 0.35 * pulse) * scale * ss
-        dot_col = _lerp_color((96, 165, 250, 240), (165, 180, 252, 255), pulse)
-        hdraw.ellipse([cx - dot_r, cy - dot_r, cx + dot_r, cy + dot_r], fill=dot_col)
+    # Breathing inner core + soft aura
+    aura_r = (3.8 + 0.8 * pulse) * scale * ss
+    hdraw.ellipse(
+        [cx - aura_r, cy - aura_r, cx + aura_r, cy + aura_r],
+        fill=(96, 165, 250, round(36 + 34 * pulse)),
+    )
+    dot_r = (2.3 + 0.35 * pulse) * scale * ss
+    dot_col = _lerp_color((96, 165, 250, 240), (165, 180, 252, 255), pulse)
+    hdraw.ellipse([cx - dot_r, cy - dot_r, cx + dot_r, cy + dot_r], fill=dot_col)
 
-        fg = hi.resize((size, size), Image.Resampling.LANCZOS)
-        composed = Image.alpha_composite(base_crop, fg)
-        frames.append(composed.convert("RGBa").tobytes("raw", "BGRa"))
-    return frames
+    fg = hi.resize((size, size), Image.Resampling.LANCZOS)
+    composed = Image.alpha_composite(base_crop, fg)
+    return composed.convert("RGBa").tobytes("raw", "BGRa")
+
+
+def _build_spinner_frames(base_crop: Image.Image, size: int, scale: float, count: int = 24) -> list[bytes]:
+    """Pre-bake 4x-supersampled orbital ring + breathing center core frames as premultiplied BGRa bytes."""
+    return [_build_spinner_frame(base_crop, size, scale, idx, count) for idx in range(count)]
 
 
 class MONITORINFO(ctypes.Structure):
@@ -597,19 +614,10 @@ class ScreenOverlay:
 
         self.mx, self.my, self.width, self.height, dpi = _monitor_rect_and_dpi(target_hwnd)
         scale = max(1.0, dpi / 96.0)
-
-        # Render full screen edge frame + pill + pre-baked 24 spinner patches
-        canvas = _build_edge_frame(self.width, self.height, scale)
-        pill_patch, metrics = _compose_pill_patch(self.title_text, self.width, scale)
-        px, py = metrics["patch_x"], metrics["patch_y"]
-        canvas.alpha_composite(pill_patch, dest=(px, py))
-
-        spin_crop = pill_patch.crop(metrics["spin_patch_rect"])
-        self.spin_size = metrics["spin_size"]
-        self.spin_rect = metrics["spin_screen_rect"]
-        self.spin_frames = _build_spinner_frames(spin_crop, self.spin_size, scale)
-
-        self._create_layered_window(canvas.convert("RGBa").tobytes("raw", "BGRa"))
+        self._scale = scale
+        self._spin_count = 24
+        self._spin_crop = None
+        self.spin_frames: list[bytes | None] = [None] * self._spin_count
 
         # Clear any stale abort flag cleanly upon starting a new overlay session
         if os.path.exists(ABORT_FLAG_FILE):
@@ -618,7 +626,32 @@ class ScreenOverlay:
             except OSError:
                 pass
 
-    def _create_layered_window(self, initial_bgra: bytes) -> None:
+        # Register & create the non-activating layered window immediately so FindWindowW sees HWND in <50ms,
+        # then render edge + pill + frame 0 (deferring frames 1..23 until after ShowWindow).
+        self._init_layered_window()
+        try:
+            canvas = _build_edge_frame(self.width, self.height, scale)
+            pill_patch, metrics = _compose_pill_patch(self.title_text, self.width, scale)
+            px, py = metrics["patch_x"], metrics["patch_y"]
+            canvas.alpha_composite(pill_patch, dest=(px, py))
+
+            self._spin_crop = pill_patch.crop(metrics["spin_patch_rect"])
+            self.spin_size = metrics["spin_size"]
+            self.spin_rect = metrics["spin_screen_rect"]
+            frame0 = _build_spinner_frame(self._spin_crop, self.spin_size, scale, 0, self._spin_count)
+            self.spin_frames[0] = frame0
+
+            initial_bgra = canvas.convert("RGBa").tobytes("raw", "BGRa")
+            ctypes.memmove(self.bits_ptr, initial_bgra, len(initial_bgra))
+            self._blit_spinner_buf(frame0)
+            self._push_frame(dirty_rect=None)
+            u32.ShowWindow(self.hwnd, SW_SHOWNOACTIVATE)
+        except Exception:
+            self.close()
+            self._cleanup_gdi()
+            raise
+
+    def _init_layered_window(self) -> None:
         hinst = k32.GetModuleHandleW(None)
         self._class_name = f"AGY_Overlay_Class_{os.getpid()}"
         self._class_registered = False
@@ -665,10 +698,6 @@ class ScreenOverlay:
                 raise ctypes.WinError(ctypes.get_last_error())
             self.bits_ptr = raw_ptr.value
             self.old_bmp = g32.SelectObject(self.mem_dc, self.hbmp)
-
-            ctypes.memmove(self.bits_ptr, initial_bgra, len(initial_bgra))
-            self._push_frame(dirty_rect=None)
-            u32.ShowWindow(self.hwnd, SW_SHOWNOACTIVATE)
         except Exception:
             self.close()
             self._cleanup_gdi()
@@ -701,11 +730,7 @@ class ScreenOverlay:
             self.mem_dc, ctypes.byref(pt_src), 0, ctypes.byref(blend), ULW_ALPHA,
         )
 
-    def _tick_spinner(self) -> None:
-        if not self.running or not self.bits_ptr:
-            return
-        self.frame_idx = (self.frame_idx + 1) % len(self.spin_frames)
-        buf = self.spin_frames[self.frame_idx]
+    def _blit_spinner_buf(self, buf: bytes) -> None:
         x0, y0, _, _ = self.spin_rect
         row_bytes = self.spin_size * 4
         stride = self.width * 4
@@ -713,7 +738,20 @@ class ScreenOverlay:
             dst = self.bits_ptr + (y0 + row) * stride + x0 * 4
             src = buf[row * row_bytes : (row + 1) * row_bytes]
             ctypes.memmove(dst, src, row_bytes)
-        self._push_frame(dirty_rect=self.spin_rect)
+
+    def _tick_spinner(self) -> None:
+        if not self.running or not self.bits_ptr:
+            return
+        self.frame_idx = (self.frame_idx + 1) % self._spin_count
+        buf = self.spin_frames[self.frame_idx]
+        if buf is None and self._spin_crop is not None:
+            buf = _build_spinner_frame(self._spin_crop, self.spin_size, self._scale, self.frame_idx, self._spin_count)
+            self.spin_frames[self.frame_idx] = buf
+            if all(f is not None for f in self.spin_frames):
+                self._spin_crop = None
+        if buf is not None:
+            self._blit_spinner_buf(buf)
+            self._push_frame(dirty_rect=self.spin_rect)
 
     def _on_message(self, hwnd: wintypes.HWND, msg: int, wparam: int, lparam: int) -> int:
         if msg == WM_TIMER:

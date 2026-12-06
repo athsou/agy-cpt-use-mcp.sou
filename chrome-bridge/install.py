@@ -26,7 +26,7 @@ if not manifest.get("key"):
 manifest.update({
     "manifest_version": 3,
     "name": "Agy Chrome Bridge",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "description": "Lets the local Antigravity agent (agy-computer-use) work in this Chrome's tabs without "
                    "the mouse or keyboard. Talks only to the native host agy.chrome.bridge on this PC.",
     "icons": {"16": "icons/icon16.png", "48": "icons/icon48.png", "128": "icons/icon128.png"},

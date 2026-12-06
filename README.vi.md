@@ -9,7 +9,7 @@
 </p>
 
 <p>
-  <img src="https://img.shields.io/badge/version-v6.3.0-00E5FF?style=for-the-badge&labelColor=0D1422" alt="Version v6.3.0" />
+  <img src="https://img.shields.io/badge/version-v6.4.0-00E5FF?style=for-the-badge&labelColor=0D1422" alt="Version v6.4.0" />
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-0078D6?style=for-the-badge&labelColor=0D1422" alt="Windows 10/11" />
   <img src="https://img.shields.io/badge/python-3.10%2B-3776AB?style=for-the-badge&labelColor=0D1422" alt="Python 3.10+" />
   <img src="https://img.shields.io/badge/MCP%20Tools-32-10B981?style=for-the-badge&labelColor=0D1422" alt="32 MCP Tools" />
@@ -32,6 +32,17 @@
 </p>
 
 </div>
+
+---
+
+## Điểm mới nổi bật trong bản `v6.4.0` (`Agy Chrome Bridge v1.1.0`)
+
+Kết quả nâng cấp đo thực tế từ `v6.3.0` -> `v6.4.0`:
+- **`chrome_browser(batch)` nhanh hơn `19.1x` (`1620.9ms -> 84.9ms` cho chuỗi 8 bước):** Nhờ pipeline `cdp_batch` mới trong `chrome-bridge` (`v1.1.0`), gộp phân giải tab 1 lần, bỏ qua kiểm tra `_user_presence()` dư trên tab nền an toàn `[AGENT_WIN]`, và đọc trạng thái 1 lần ở cuối lô — vẫn giữ nguyên khóa an toàn `[CALLING]`/`[BANKING]`/`[PRIVATE_CHAT]`/`[AUTH]` từng bước trước khi đụng tab.
+- **`screenshot(som=True)` nhanh hơn `10.8x` (`125.8ms -> 11.6ms`) & `click` nhanh hơn `5.6x` (`1461ms -> 262ms`):** Gộp chụp snapshot + gắn nhãn `[#N]` trong một pass `SOM_SNAPSHOT_AND_MARK_JS` kèm `rAF` settle.
+- **Định danh `tab_id=` ổn định, `wait(ms=...)`, mở rộng `batch` & tự mở lại `[AGENT_WIN]` đang thu nhỏ:** Dùng `tab_id=` không bị lệch khi mở/đóng tab; `batch` hỗ trợ thêm `eval`, `activate`, `dialog` và giữ đủ ảnh nhiều `screenshot`; cửa sổ `[AGENT_WIN]` bị minimize tự bật lại gọn (`restore_window`, `focused: false`).
+- **Lưu ảnh PNG 1440p lossless nhanh hơn `3.3–7.3x` (`save_png_fast`):** Giảm độ trễ `p95` từ `1083.4ms` xuống `148.6ms` mà giữ nguyên pixel 100%.
+- **WinRT OCR khởi chạy lạnh nhanh hơn `3.3–11.8x` & Overlay cyan `.sou` mở tức thì (`2.8–3.1x`):** Giao tiếp ảnh `BMP` + `warm_ocr_worker()`, và hiển thị ngay khung Win32 trước khi render nốt các frame spinner (`start_overlay` `p50` `523.6ms -> 188.0ms`).
 
 ---
 
@@ -68,7 +79,7 @@ Hầu hết các trình điều khiển máy tính (Computer Use) bằng AI khi 
 
 ```mermaid
 flowchart TB
-    Client["MCP Client (Claude Desktop / Cursor / Windsurf / Antigravity)"] <-->|"Stdio JSON-RPC 2.0"| Server["agy_computer_use_mcp.py (v6.3.0 - 32 Tools)"]
+    Client["MCP Client (Claude Desktop / Cursor / Windsurf / Antigravity)"] <-->|"Stdio JSON-RPC 2.0"| Server["agy_computer_use_mcp.py (v6.4.0 - 32 Tools)"]
 
     Server --> Desktop["Nhân Win32 & UIA (cu_helpers.py + agy_screen_overlay.py)"]
     Server --> Vision["Thị giác & WinRT OCR (Windows.Media.Ocr + SoM + Lưới 3 tầng)"]
@@ -90,7 +101,7 @@ flowchart TB
 - **Không chiếm chuột, không chiếm bàn phím:** Mọi thao tác đọc DOM, click, gõ chữ, chọn dropdown, upload file, chụp ảnh hay soi console/network đều chạy ngầm qua `chrome.debugger` + cầu nối TCP `127.0.0.1` xác thực token (`agy_chrome_host.py`). Bạn vẫn rê chuột và gõ phím bình thường trên màn hình của mình.
 - **Không chiếm tab, không làm phiền cửa sổ chính:** AI không bao giờ tự giật tab `[USER_HERE]` bạn đang đọc/gõ. Khi máy đang có tab `[CALLING]`, `[AUDIBLE]`, `[PRIVATE_CHAT]` hoặc `[BANKING]` (hoặc truyền `new_window=true`), `chrome_browser(action="open")` tự mở hoặc tái sử dụng một cửa sổ Chrome nền tách biệt (`[AGENT_WIN]`, `focused: false`) và giữ nguyên focus cửa sổ của bạn — cửa sổ chính **không bị đẻ thêm tab lạ** và **không bị dính thanh thông báo `"started debugging this browser"`**.
 - **Tôn trọng `F12` DevTools & kích thước cửa sổ người dùng:** Extension từ chối chen ngang vào tab bạn đang mở sẵn `F12` DevTools, chặn đổi `viewport`/`device` trên tab thường (ngoài `[AGENT_WIN]`) trừ khi bạn truyền `force=true`, và thu hồi debugger gọn gàng khi gọi `action="done"` (kèm tự ngắt sau 120s rảnh).
-- **Giữ nguyên tài khoản thật + xử lý web hiện đại:** Dùng luôn phiên đăng nhập sẵn (Gmail, Zalo, Thuế điện tử, Cổng dịch vụ công, hệ thống nội bộ), xuyên qua `<iframe>`, **OOPIF** cross-origin, Shadow DOM, input React, và tự khôi phục trạng thái kết nối khi Service Worker MV3 ngủ đông (`syncAttachedFromTargets` + `chrome.storage.session`).
+- **Giữ nguyên tài khoản thật + Pipeline `v1.1.0`:** Dùng luôn phiên đăng nhập sẵn (Gmail, Zalo, Thuế điện tử, Cổng dịch vụ công, hệ thống nội bộ), xuyên qua `<iframe>`, **OOPIF** cross-origin, Shadow DOM, input React, hỗ trợ **`cdp_batch` (tăng tốc `batch` `19.1x`)**, tự phục hồi `[AGENT_WIN]` đang thu nhỏ (`restore_window`, `focused: false`), và tự nối lại kết nối khi Service Worker MV3 ngủ đông (`syncAttachedFromTargets` + `chrome.storage.session`).
 
 ---
 

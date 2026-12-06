@@ -39,7 +39,7 @@
     <!-- Version / Platform Pill -->
     <rect x="0" y="0" width="268" height="28" rx="14" fill="#0E2233" stroke="#00E5FF" stroke-opacity="0.45" stroke-width="1"/>
     <circle cx="16" cy="14" r="4" fill="#00E5FF"/>
-    <text x="29" y="18.5" font-family="ui-monospace, SFMono-Regular, Consolas, 'Liberation Mono', monospace" font-size="12.5" font-weight="600" fill="#7DD3FC" letter-spacing="0.4">v6.3.0  &#183;  Windows 10/11  &#183;  MIT</text>
+    <text x="29" y="18.5" font-family="ui-monospace, SFMono-Regular, Consolas, 'Liberation Mono', monospace" font-size="12.5" font-weight="600" fill="#7DD3FC" letter-spacing="0.4">v6.4.0  &#183;  Windows 10/11  &#183;  MIT</text>
 
     <!-- Crafted by Sou Brand Pill -->
     <rect x="280" y="0" width="232" height="28" rx="14" fill="#1B150E" stroke="#F59E0B" stroke-opacity="0.55" stroke-width="1"/>

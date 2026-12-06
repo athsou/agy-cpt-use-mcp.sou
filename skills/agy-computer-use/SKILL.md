@@ -94,26 +94,26 @@ Canvas, images, games, maps and custom-drawn UIs have no useful elements. Then:
 `app_browser` drives the Antigravity built-in browser: tabs in the right-hand pane, its own profile (not
 the user's Chrome), no desktop mouse or keyboard, so the user can keep working.
 - **Observe first**: `snapshot` returns numbered DOM elements `#N` across same-origin iframes and open shadow DOMs (and notes any cross-origin OOPIF iframes);
-  pass `ref=N` to `click`, `hover`, `type`, `select`, `upload`. For visual checks: `screenshot(som=true)` stamps `[#N]`
+  pass `ref=N` to `click`, `hover`, `type`, `select`, `upload`. Prefer `tab_id=` (from `tabs`/`open`) over positional `tab=N` when tabs open/close. For visual checks: `screenshot(som=true)` stamps `[#N]`
   badges onto the page, `screenshot(full_page=true)` captures up to 4096px height, `screenshot(region=[x1, y1, x2, y2])` crops 1:1 zoomed from the previous screenshot, and `viewport=[w,h]` / `device="mobile"|"desktop"|"reset"` emulates responsive layouts persistently until `device="reset"` (blocked on non-`[AGENT_WIN]` Chrome tabs unless `force=true`).
 - **Actions**: `open(url; new_tab)`, `tabs`, `activate`, `read(selector?)` (pierces same-origin iframes/shadow roots + Chrome OOPIFs), `click(ref | text | selector | x,y; clicks=2|3)`,
   `hover`, `type(ref | selector, text, clear, enter)` (Vietnamese + React-controlled inputs safe), `select(ref | selector, text)`,
-  `upload(ref | selector, files=[...])`, `press`, `scroll(dx/dy)`, `wait(selector | text | network_idle=true | timeout)`, `dialog(accept=true|false)`,
-  `logs(log_filter=..., all_resources=..., errors_only=true)`, `viewport(viewport=[w,h] | device=...)`, `batch(steps=[...])` (allows `screenshot` & `dialog`, returns image blocks), `back`, `forward`, `reload`, `close`, `eval(script/code)`.
+  `upload(ref | selector, files=[...])`, `press`, `scroll(dx/dy)`, `wait(selector | text | network_idle=true | ms | timeout)`, `dialog(accept=true|false)`,
+  `logs(log_filter=..., all_resources=..., errors_only=true)`, `viewport(viewport=[w,h] | device=...)`, `batch(steps=[...])` (allows `eval`, `activate`, `screenshot`, `dialog`, returns all image blocks), `back`, `forward`, `reload`, `close`, `eval(script/code)`.
 - Local files work too: `open("D:\\...\\bao_cao.html")` or a PDF path, to preview what you made.
 - `open` creates the first tab by itself (and reopens the side panel if closed); `close` closes the tab when done.
 
 ## The user's Chrome / Edge
 
 - **First choice: `chrome_browser`** - drives the user's real Chrome in background tabs via Agy Chrome Bridge
-  (v2 MV3 extension, supports OOPIF iframes, console/network buffers, native JS dialogs, file upload chooser, downloads,
+  (v1.1.0 MV3 extension, supports OOPIF iframes, `cdp_batch`, console/network buffers, native JS dialogs, file upload chooser, downloads,
   plus `[CALLING]`/`[AUDIBLE]`/`[PRIVATE_CHAT]`/`[BANKING]`/`[AGENT_WIN]` window & tab awareness),
   no mouse or keyboard stolen. Supports all `app_browser` actions (`snapshot` -> `ref=N`, `screenshot(som/region)`,
   `click`, `hover`, `type`, `select`, `upload`, `dialog`, `logs`, `batch`, `activate`) plus `downloads`, `new_window=true`,
   `force=true`, and `done` (detaches Chrome's "is debugging this browser" bar when finished).
   `open` automatically isolates into a background Chrome window (`[AGENT_WIN]`) whenever any existing Chrome window has a
-  `[CALLING]`, `[AUDIBLE]`, `[PRIVATE_CHAT]`, or `[BANKING]` tab (or pass `new_window=true`), so the user's call/chat/movie
-  window never gets extra tabs or the debugging banner. Ask before submitting, sending, paying, or deleting.
+  `[CALLING]`, `[AUDIBLE]`, `[PRIVATE_CHAT]`, or `[BANKING]` tab (or pass `new_window=true`), and minimized `[AGENT_WIN]`
+  windows auto-restore cleanly on `screenshot`. Ask before submitting, sending, paying, or deleting.
 
 ## Protecting the user's calls, private chats, and active hands (`[CALLING]` / `[PRIVATE_CHAT]` / `[USER_BUSY]`)
 

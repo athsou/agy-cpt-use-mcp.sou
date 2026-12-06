@@ -2,6 +2,26 @@
 
 All notable changes to `agy-cpt-use-mcp.sou` are documented in this file.
 
+## [6.4.0] — 2026-12-06
+
+### Added & Improved
+- **`Agy Chrome Bridge v1.1.0` (`chrome-bridge/extension/background.js`, `manifest.json`, `install.py`):**
+  - Added multi-command **`cdp_batch`** pipelining over a single native-bridge round-trip (while keeping `_is_cb_readonly` safe defaults for write/eval batches).
+  - Added **`restore_window`** (`focused: false`, with `activate` fallback) so minimized `[AGENT_WIN]` windows auto-restore cleanly before `screenshot`.
+- **Up to `19.1x` Faster Browser Automation (`src/agy_computer_use_mcp.py`, `src/cu_helpers.py`):**
+  - Integrated **`SOM_SNAPSHOT_AND_MARK_JS`** + double-`rAF` settle for single-pass SoM screenshots (**`10.8x` faster**: `125.8ms -> 11.6ms`).
+  - Streamlined `click` settle (**`5.6x` faster**: `1461.3ms -> 262.5ms`), eliminated duplicate `_ab_targets` sweeps, skipped unnecessary `_user_presence()` checks on isolated `[AGENT_WIN]` tabs, added durable **`tab_id=`** addressing across shifted tab indices, and added `wait(ms=...)`.
+  - Expanded **`batch`** to support `eval`, `activate`, `dialog`, and multi-`screenshot` image blocks with single tab resolution/prep and single end-of-batch state read (**`19.1x` faster**: `1620.9ms -> 84.9ms` on 8-step workflows) while strictly enforcing per-step `[CALLING]`/`[BANKING]`/`[PRIVATE_CHAT]`/`[AUTH]` privacy guards before `_ab_prep` or `ctx["last"]` mutation.
+- **`3.3–7.3x` Faster Screenshot Encoding & `3.3–11.8x` Faster WinRT OCR (`src/cu_helpers.py`, `src/agy_computer_use_utils.py`, `src/cu_batch_runner.py`):**
+  - Added `save_png_fast` (`compress_level=1`, 100% pixel-identical lossless PNG: `2560x1440` `p50` `454.6ms -> 139.4ms`, `p95` `1083.4ms -> 148.6ms`).
+  - Switched WinRT OCR temp transfer to uncompressed `BMP` and added background pre-warming **`warm_ocr_worker()`** + `shutdown_ocr_worker` (`cold` OCR `2401.7ms -> 719.5ms`, or `204.3ms` pre-warmed).
+  - Updated `BatchSession` with `warm_ocr`, shared `_scale_point` per `drag`, and tighter `120ms` OCR poll intervals.
+- **Instant Win32 `.sou` Overlay Startup (`src/agy_screen_overlay.py`):**
+  - Lazy Pillow imports, lighter perimeter glow gradient, and immediate layered-window display after frame `0` before baking spinner frames lazily (**`2.8–3.1x` faster**: `start_overlay` `p50` `523.6ms -> 188.0ms`) while preserving the `· .sou` brand tag.
+
+### Verified
+- Expanded `tests/test_computer_use_upgrades.py` with `v6.4.0` tests (including Node `vm` harness for `background.js`, Gate 2 privacy guard ordering, fast PNG/WinRT OCR recovery, packaging checks, and `.sou` brand identity checks) and updated `tests/test_computer_use.py` (`v6.4.0` MCP stdio & Playwright fallback launcher).
+
 ## [6.3.0] — 2026-12-05 (Initial Public Release)
 
 ### Added
