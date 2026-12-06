@@ -118,6 +118,36 @@ class TestComputerUseUpgrades(unittest.TestCase):
         self.assertEqual(scaled_zalo, [280, 80, 990, 920])
         self.assertIsNone(utils.get_region_for_app("unknown_app.exe"))
 
+    def test_ui_regions_prefix_fallback_and_pyproject_packaging(self):
+        import tomllib
+        repo_root = Path(__file__).resolve().parent.parent
+        pyproject = tomllib.loads((repo_root / "pyproject.toml").read_text(encoding="utf-8"))
+        st = pyproject.get("tool", {}).get("setuptools", {})
+        self.assertEqual(st.get("package-dir"), {"": "src"})
+        self.assertIn("agy_computer_use_mcp", st.get("py-modules", []))
+        self.assertIn("cu_helpers", st.get("py-modules", []))
+        self.assertIn("src/ui_regions.json", st.get("data-files", {}).get("share/agy-cpt-use-mcp", []))
+
+        # Verify _default_ui_regions_path falls back to <sys.prefix>/share/agy-cpt-use-mcp/ui_regions.json
+        fake_scripts = self.tmp_dir / "site-packages"
+        fake_scripts.mkdir()
+        fake_prefix = self.tmp_dir / "venv"
+        shared_cfg = fake_prefix / "share" / "agy-cpt-use-mcp" / "ui_regions.json"
+        shared_cfg.parent.mkdir(parents=True)
+        shared_cfg.write_text('{"calc.exe": {"default": [0.1, 0.1, 0.9, 0.9]}}', encoding="utf-8")
+
+        orig_scripts = cu_helpers._SCRIPTS_DIR
+        orig_prefix = sys.prefix
+        try:
+            cu_helpers._SCRIPTS_DIR = fake_scripts
+            sys.prefix = str(fake_prefix)
+            resolved = cu_helpers._default_ui_regions_path()
+            self.assertEqual(resolved, shared_cfg)
+            self.assertIn("calc.exe", cu_helpers.load_ui_regions(resolved))
+        finally:
+            cu_helpers._SCRIPTS_DIR = orig_scripts
+            sys.prefix = orig_prefix
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -1332,7 +1333,27 @@ def classify_desktop_window(proc: str, title: str = "", browser_url: str = "") -
 
 # ---------------------------------------------------------------- Privilege, UI region presets & Macro-to-Python
 _SCRIPTS_DIR = Path(__file__).resolve().parent
-UI_REGIONS_PATH = _SCRIPTS_DIR / "ui_regions.json"
+
+
+def _default_ui_regions_path() -> Path:
+    local = _SCRIPTS_DIR / "ui_regions.json"
+    if local.is_file():
+        return local
+    shared = Path(sys.prefix) / "share" / "agy-cpt-use-mcp" / "ui_regions.json"
+    if shared.is_file():
+        return shared
+    try:
+        import site
+        if site.USER_BASE:
+            user_shared = Path(site.USER_BASE) / "share" / "agy-cpt-use-mcp" / "ui_regions.json"
+            if user_shared.is_file():
+                return user_shared
+    except Exception:
+        pass
+    return local
+
+
+UI_REGIONS_PATH = _default_ui_regions_path()
 _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 _TOKEN_QUERY = 0x0008
 _TOKEN_ELEVATION = 20
