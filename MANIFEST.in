@@ -1,10 +1,10 @@
-include README.md README.vi.md LICENSE CHANGELOG.md CITATION.cff SECURITY.md CONTRIBUTING.md requirements.txt
+include README.md README.vi.md LICENSE CHANGELOG.md CITATION.cff SECURITY.md CONTRIBUTING.md requirements.txt server.json
 include src/ui_regions.json
 recursive-include examples *
 recursive-include skills *.md
 recursive-include tests *.py
 recursive-include docs *.md
-recursive-include assets *.svg *.png
+recursive-include assets *.svg *.png *.gif
 include chrome-bridge/README.md chrome-bridge/install.py
 include chrome-bridge/host/agy_chrome_host.py
 include chrome-bridge/extension/manifest.json chrome-bridge/extension/background.js

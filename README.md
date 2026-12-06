@@ -20,6 +20,9 @@
   <a href="https://github.com/athsou/agy-cpt-use-mcp.sou/actions/workflows/test.yml">
     <img src="https://img.shields.io/github/actions/workflow/status/athsou/agy-cpt-use-mcp.sou/test.yml?branch=main&style=for-the-badge&label=CI&labelColor=0D1422" alt="Windows CI" />
   </a>
+  <a href="https://glama.ai/mcp/servers/athsou/agy-cpt-use-mcp.sou">
+    <img src="https://glama.ai/mcp/servers/athsou/agy-cpt-use-mcp.sou/badges/score.svg" alt="Glama MCP Server Score" height="28" />
+  </a>
 </p>
 
 <p>
@@ -28,7 +31,12 @@
   <a href="#quick-start-60-seconds">Quick Start</a> ·
   <a href="#human-first-safety--privacy-guardrails">Safety Guardrails</a> ·
   <a href="#complete-32-tool-reference">32 Tools</a> ·
+  <a href="#mcp-registry--online-inspector-glama">Glama &amp; Registry</a> ·
   <a href="docs/LAUNCH_POSTS.md">Launch Kit</a>
+</p>
+
+<p align="center">
+  <img src="assets/demo.gif" alt="agy-cpt-use-mcp.sou live showcase — Chrome Bridge v1.1.0, WinRT OCR & ESC Guard" width="880" />
 </p>
 
 </div>
@@ -334,6 +342,21 @@ python tests/test_computer_use.py
 
 ---
 
+## MCP Registry & Online Inspector (Glama)
+
+You can inspect all **32 tool schemas**, review automated maintenance/quality checks, and explore this server online before installing locally:
+
+- **Glama Directory & Quality Score:** [glama.ai/mcp/servers/athsou/agy-cpt-use-mcp.sou](https://glama.ai/mcp/servers/athsou/agy-cpt-use-mcp.sou) — test tools directly via [MCP Inspector](https://glama.ai/mcp/inspector).
+- **Official MCP Registry ID:** `io.github.athsou/agy-cpt-use-mcp` ([`server.json`](server.json) + signed `.mcpb` bundle in [GitHub Releases](https://github.com/athsou/agy-cpt-use-mcp.sou/releases/latest)).
+
+<p align="center">
+  <a href="https://glama.ai/mcp/servers/athsou/agy-cpt-use-mcp.sou">
+    <img src="https://glama.ai/mcp/servers/athsou/agy-cpt-use-mcp.sou/badges/card.svg" width="380" alt="agy-cpt-use-mcp.sou MCP server on Glama" />
+  </a>
+</p>
+
+---
+
 ## Contributing & Security
 
 - Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
@@ -344,6 +367,8 @@ python tests/test_computer_use.py
 Licensed under the [MIT License](LICENSE) — Copyright (c) 2026 Sou (`@athsou`).
 
 ---
+
+<!-- mcp-name: io.github.athsou/agy-cpt-use-mcp -->
 
 <div align="center">
 

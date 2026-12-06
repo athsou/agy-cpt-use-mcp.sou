@@ -20,6 +20,9 @@
   <a href="https://github.com/athsou/agy-cpt-use-mcp.sou/actions/workflows/test.yml">
     <img src="https://img.shields.io/github/actions/workflow/status/athsou/agy-cpt-use-mcp.sou/test.yml?branch=main&style=for-the-badge&label=CI&labelColor=0D1422" alt="Windows CI" />
   </a>
+  <a href="https://glama.ai/mcp/servers/athsou/agy-cpt-use-mcp.sou">
+    <img src="https://glama.ai/mcp/servers/athsou/agy-cpt-use-mcp.sou/badges/score.svg" alt="Glama MCP Server Score" height="28" />
+  </a>
 </p>
 
 <p>
@@ -28,7 +31,12 @@
   <a href="#cài-đặt-nhanh-trong-60-giây">Cài đặt 60s</a> ·
   <a href="#lá-chắn-an-toàn--riêng-tư-đặt-con-người-làm-trung-tâm">An toàn</a> ·
   <a href="#danh-sách-đầy-đủ-32-mcp-tool">32 Tool</a> ·
+  <a href="#mcp-registry--kiểm-thử-trực-tuyến-glama">Glama &amp; Registry</a> ·
   <a href="docs/LAUNCH_POSTS.md">Bài giới thiệu</a>
+</p>
+
+<p align="center">
+  <img src="assets/demo.gif" alt="agy-cpt-use-mcp.sou live showcase — Chrome Bridge v1.1.0, WinRT OCR & ESC Guard" width="880" />
 </p>
 
 </div>
@@ -331,6 +339,21 @@ python tests/test_computer_use.py --ci
 # Bộ test đầy đủ trên máy Windows thật (kèm Win32 Notepad + smoke test overlay 1.2s)
 python tests/test_computer_use.py
 ```
+
+---
+
+## MCP Registry & Kiểm thử trực tuyến (Glama)
+
+Bạn có thể xem trước toàn bộ lược đồ **32 MCP tool**, điểm đánh giá chất lượng và thử nghiệm trực tuyến trước khi cài trên máy:
+
+- **Trang danh bạ Glama:** [glama.ai/mcp/servers/athsou/agy-cpt-use-mcp.sou](https://glama.ai/mcp/servers/athsou/agy-cpt-use-mcp.sou) — hỗ trợ thử trực tuyến qua [MCP Inspector](https://glama.ai/mcp/inspector).
+- **Official MCP Registry ID:** `io.github.athsou/agy-cpt-use-mcp` ([`server.json`](server.json) kèm gói `.mcpb` đã kiểm băm trên [GitHub Releases](https://github.com/athsou/agy-cpt-use-mcp.sou/releases/latest)).
+
+<p align="center">
+  <a href="https://glama.ai/mcp/servers/athsou/agy-cpt-use-mcp.sou">
+    <img src="https://glama.ai/mcp/servers/athsou/agy-cpt-use-mcp.sou/badges/card.svg" width="380" alt="agy-cpt-use-mcp.sou MCP server on Glama" />
+  </a>
+</p>
 
 ---
 
