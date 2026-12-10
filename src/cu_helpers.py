@@ -756,6 +756,35 @@ const __agyVis = (e) => {
   const s = win.getComputedStyle(e);
   return s.visibility !== 'hidden' && s.display !== 'none' && parseFloat(s.opacity) > 0;
 };
+const __agyComposedContains = (parent, child) => {
+  if (!parent || !child) return false;
+  if (parent === child) return true;
+  if (parent.contains && parent.contains(child)) return true;
+  let cur = child;
+  for (let i = 0; i < 32 && cur; i++) {
+    if (cur === parent) return true;
+    if (cur.assignedSlot) { cur = cur.assignedSlot; continue; }
+    if (cur.parentNode) { cur = cur.parentNode; continue; }
+    if (cur.host) { cur = cur.host; continue; }
+    break;
+  }
+  return false;
+};
+const __agySameControlHost = (a, b) => {
+  const hostOf = (node) => {
+    const r = node && node.getRootNode ? node.getRootNode() : null;
+    return (r && r.host) ? r.host : null;
+  };
+  const ha = hostOf(a), hb = hostOf(b);
+  const shared = (ha && ha === hb)
+    ? ha
+    : (ha && __agyComposedContains(ha, b) ? ha : (hb && __agyComposedContains(hb, a) ? hb : null));
+  if (!shared) return false;
+  const tag = (shared.tagName || '').toLowerCase();
+  const role = ((shared.getAttribute && shared.getAttribute('role')) || '').toLowerCase();
+  return /button|icon|link|tab|menu-?item|switch|checkbox|radio|chip|fab|toggle/.test(tag)
+    || ['button', 'menuitem', 'tab', 'link', 'switch', 'checkbox', 'radio', 'option'].includes(role);
+};
 const __agyOccludedBy = (e, rect) => {
   const doc = e.ownerDocument;
   const cx = rect.left + rect.width / 2, cy = rect.top + rect.height / 2;
@@ -765,7 +794,7 @@ const __agyOccludedBy = (e, rect) => {
   if (e.getRootNode && e.getRootNode().elementFromPoint) {
     try { hit = e.getRootNode().elementFromPoint(cx, cy) || hit; } catch (_) {}
   }
-  if (hit && hit !== e && !e.contains(hit) && !hit.contains(e)) {
+  if (hit && hit !== e && !__agyComposedContains(e, hit) && !__agyComposedContains(hit, e) && !__agySameControlHost(e, hit)) {
     const isOwnLabel = !!(e.labels && Array.from(e.labels).some(lb => lb === hit || lb.contains(hit)));
     if (!isOwnLabel) {
       const lbl = (hit.getAttribute && (hit.getAttribute('aria-label') || hit.id)) || hit.tagName.toLowerCase();
@@ -778,7 +807,7 @@ const __agyOccludedBy = (e, rect) => {
     if (tx >= 0 && ty >= 0 && tx <= window.innerWidth && ty <= window.innerHeight) {
       const topHit = document.elementFromPoint(tx, ty);
       const fe = win && win.frameElement;
-      if (topHit && fe && topHit !== fe && !fe.contains(topHit) && !topHit.contains(fe)) {
+      if (topHit && fe && topHit !== fe && !__agyComposedContains(fe, topHit) && !__agyComposedContains(topHit, fe)) {
         const lbl = (topHit.getAttribute && (topHit.getAttribute('aria-label') || topHit.id)) || topHit.tagName.toLowerCase();
         return String(lbl).slice(0, 40);
       }

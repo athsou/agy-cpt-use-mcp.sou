@@ -1,6 +1,6 @@
 # Launch & Promotion Kit — `agy-cpt-use-mcp.sou`
 
-Ready-to-publish promotional copy, GitHub metadata, and technical storytelling assets across Vietnamese and global developer communities. Every technical claim below matches the actual `v6.4.0` codebase.
+Ready-to-publish promotional copy, GitHub metadata, and technical storytelling assets across Vietnamese and global developer communities. Every technical claim below matches the actual `v6.5.0` codebase.
 
 ---
 
@@ -43,7 +43,7 @@ Recording 2–3 short 10-second GIFs and dropping them under `assets/` dramatica
 > **Tip:** Attach a short demo video/GIF or screenshot of `assets/banner.svg` + Chrome Bridge running in a background window.
 
 ```markdown
-Mình vừa open-source bộ MCP Server điều khiển máy tính Windows & Chrome "chạy thực chiến" mà mình tự build và mài giũa suốt thời gian qua: **agy-cpt-use-mcp.sou (v6.4.0)** — MIT License, dùng được luôn cho **Claude Desktop, Cursor, Windsurf, Antigravity** hay bất kỳ MCP client chuẩn stdio nào.
+Mình vừa open-source bộ MCP Server điều khiển máy tính Windows & Chrome "chạy thực chiến" mà mình tự build và mài giũa suốt thời gian qua: **agy-cpt-use-mcp.sou (v6.5.0)** — MIT License, dùng được luôn cho **Claude Desktop, Cursor, Windsurf, Antigravity** hay bất kỳ MCP client chuẩn stdio nào.
 
 Trước đây dùng mấy tool Computer Use thuần chụp ảnh mình rất ức chế vì 6 bệnh kinh điển:
 ❌ Đang họp Meet/Zalo/nhắn tin mà AI tự nhảy vào cướp chuột, click đè lên màn hình
@@ -96,7 +96,7 @@ Anh em dev kéo về cắm thử vào Claude Desktop / Cursor / Antigravity xem 
 
 Khi mới dùng thử các agent điều khiển máy tính (Computer Use), phần lớn mọi người đều trải qua một cảm giác giống nhau: demo nhìn rất ngầu, nhưng bật lên chạy công việc hằng ngày trên Windows thì vướng đủ thứ: AI nhảy đè lên cuộc gọi Google Meet, mở Chrome lên lại bắt đăng nhập lại từ đầu, gõ tiếng Việt qua UniKey thì dính chữ, còn màn hình laptop scale 150% thì click hụt liên tục.
 
-Thay vì viết một wrapper mỏng quanh `pyautogui`, mình thiết kế **agy-cpt-use-mcp.sou** (v6.4.0, 32 MCP tools) từ gốc rễ kiến trúc Windows Win32 + Browser MV3 để giải quyết đúng các nút thắt đó. Dưới đây là 5 bài toán kỹ thuật cốt lõi trong repo:
+Thay vì viết một wrapper mỏng quanh `pyautogui`, mình thiết kế **agy-cpt-use-mcp.sou** (v6.5.0, 32 MCP tools) từ gốc rễ kiến trúc Windows Win32 + Browser MV3 để giải quyết đúng các nút thắt đó. Dưới đây là 5 bài toán kỹ thuật cốt lõi trong repo:
 
 ### 1. Giảm chi phí đọc UI Desktop bằng `IUIAutomation CacheRequest`
 Các thư viện UIA thông thường truy vấn từng thuộc tính (`Name`, `ControlType`, `BoundingRectangle`, `AutomationId`...) qua nhiều lần gọi COM/IPC cho mỗi phần tử. Trong `src/cu_helpers.py`, hàm `walk_ui_cached` dùng `CreateCacheRequest()` để gom toàn bộ thuộc tính vào một lần IPC duy nhất, kết hợp `TreeScope_Subtree` và `RawView` có kiểm soát, giúp danh sách `#ref` cho `observe()` phản hồi nhanh kể cả với cửa sổ nhiều control hoặc Electron/Chromium đã đánh thức accessibility qua `WM_GETOBJECT`.
@@ -144,7 +144,7 @@ Most computer-use MCP servers on Windows fall apart the moment you try using the
 - `125%`/`150%` Windows DPI scaling causes `PrintWindow` black padding and coordinate drift.
 - Canvas/game UIs with 0 UIA controls force dozens of slow screenshot round-trips.
 
-So I packaged and open-sourced **`agy-cpt-use-mcp.sou`** (v6.4.0, MIT) — a standalone pure-stdio JSON-RPC 2.0 MCP server in Python (**32 tools**, 31 universal for Claude Desktop / Cursor / Windsurf / any MCP host, plus `app_browser` for Antigravity IDE).
+So I packaged and open-sourced **`agy-cpt-use-mcp.sou`** (v6.5.0, MIT) — a standalone pure-stdio JSON-RPC 2.0 MCP server in Python (**32 tools**, 31 universal for Claude Desktop / Cursor / Windsurf / any MCP host, plus `app_browser` for Antigravity IDE).
 
 Repo: **https://github.com/athsou/agy-cpt-use-mcp.sou**
 
@@ -172,7 +172,7 @@ Would love feedback from anyone building Windows agents or MCP clients!
 Most "Computer Use" agents break on a real Windows desktop.
 They click over your calls, lose your Chrome logins, mangle IME typing, and drift on 125%/150% DPI screens.
 
-Today I'm open-sourcing **agy-cpt-use-mcp.sou** (v6.4.0, MIT) — a 32-tool native Windows & Logged-In Chrome MCP Server. 🧵👇
+Today I'm open-sourcing **agy-cpt-use-mcp.sou** (v6.5.0, MIT) — a 32-tool native Windows & Logged-In Chrome MCP Server. 🧵👇
 
 🔗 https://github.com/athsou/agy-cpt-use-mcp.sou
 
@@ -236,7 +236,7 @@ Happy to answer questions about Windows UIA CacheRequest, WinRT OCR over PowerSh
 ### LinkedIn Post
 
 ```markdown
-Excited to open-source **agy-cpt-use-mcp.sou (v6.4.0)** — a native Windows Desktop & Logged-In Chrome MCP Server built for real-world daily workflows (MIT License).
+Excited to open-source **agy-cpt-use-mcp.sou (v6.5.0)** — a native Windows Desktop & Logged-In Chrome MCP Server built for real-world daily workflows (MIT License).
 
 Most desktop AI automation demos fall apart on a real machine: they interrupt active video calls, lose browser logins, drift on scaled monitors, or burn LLM loops on repetitive UI steps.
 

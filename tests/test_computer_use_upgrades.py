@@ -695,7 +695,7 @@ vm.runInNewContext(code, sandbox);
         repo_root = Path(__file__).resolve().parent.parent
         pyproject = tomllib.loads((repo_root / "pyproject.toml").read_text(encoding="utf-8"))
         st = pyproject.get("tool", {}).get("setuptools", {})
-        self.assertEqual(pyproject.get("project", {}).get("version"), "6.4.0")
+        self.assertEqual(pyproject.get("project", {}).get("version"), "6.5.0")
         self.assertEqual(st.get("package-dir"), {"": "src"})
         self.assertIn("agy_computer_use_mcp", st.get("py-modules", []))
         self.assertIn("cu_helpers", st.get("py-modules", []))
@@ -722,7 +722,7 @@ vm.runInNewContext(code, sandbox);
             sys.prefix = orig_prefix
 
     def test_sou_brand_identity_and_bridge_version_preserved(self):
-        self.assertEqual(cu.SERVER_VERSION, "6.4.0")
+        self.assertEqual(cu.SERVER_VERSION, "6.5.0")
 
         # 1) CLI --version/--about banner and MCP initialize serverInfo preserve .sou identity
         ver_proc = subprocess.run(
@@ -730,7 +730,7 @@ vm.runInNewContext(code, sandbox);
             capture_output=True, text=True, encoding="utf-8", timeout=10,
         )
         self.assertEqual(ver_proc.returncode, 0)
-        self.assertIn("agy-cpt-use-mcp.sou v6.4.0", ver_proc.stdout)
+        self.assertIn("agy-cpt-use-mcp.sou v6.5.0", ver_proc.stdout)
         self.assertIn("https://sou.io.vn", ver_proc.stdout)
         self.assertIn("@athsou", ver_proc.stdout)
 
@@ -741,7 +741,7 @@ vm.runInNewContext(code, sandbox);
             cu._handle_message({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
         finally:
             cu._write = orig_write
-        self.assertEqual(replies[0]["result"]["serverInfo"], {"name": "agy-cpt-use-mcp.sou", "version": "6.4.0"})
+        self.assertEqual(replies[0]["result"]["serverInfo"], {"name": "agy-cpt-use-mcp.sou", "version": "6.5.0"})
 
         # 2) Overlay capsule keeps "· .sou" brand mark
         ov_src = (SCRIPTS_DIR / "agy_screen_overlay.py").read_text(encoding="utf-8")
@@ -755,7 +755,7 @@ vm.runInNewContext(code, sandbox);
         # 4) Chrome Bridge v1.1.0 + .sou icons (no hardcoded manifest key)
         ext_dir = REPO_ROOT / "chrome-bridge" / "extension"
         manifest = json.loads((ext_dir / "manifest.json").read_text(encoding="utf-8"))
-        self.assertEqual(manifest.get("version"), "1.1.0")
+        self.assertEqual(manifest.get("version"), "1.2.0")
         self.assertNotIn("key", manifest)
         self.assertEqual(
             manifest.get("icons"),
@@ -765,7 +765,7 @@ vm.runInNewContext(code, sandbox);
             self.assertTrue((ext_dir / rel).is_file(), f"Missing icon: {rel}")
 
         inst_src = (REPO_ROOT / "chrome-bridge" / "install.py").read_text(encoding="utf-8")
-        self.assertIn('"version": "1.1.0"', inst_src)
+        self.assertIn('"version": "1.2.0"', inst_src)
         self.assertIn('"icons": {"16": "icons/icon16.png", "48": "icons/icon48.png", "128": "icons/icon128.png"}', inst_src)
 
 if __name__ == "__main__":

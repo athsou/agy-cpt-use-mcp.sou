@@ -116,8 +116,45 @@ def _pid_alive(pid: int) -> bool:
         k32.CloseHandle(h)
 
 
-def _parent_browser_name(ppid: int) -> str:
-    if not isinstance(ppid, int) or ppid <= 0:
+def _parent_pid(pid: int) -> int:
+    if not isinstance(pid, int) or pid <= 0:
+        return 0
+    from ctypes import wintypes
+    k32 = ctypes.windll.kernel32
+
+    class PROCESSENTRY32W(ctypes.Structure):
+        _fields_ = [
+            ("dwSize", wintypes.DWORD),
+            ("cntUsage", wintypes.DWORD),
+            ("th32ProcessID", wintypes.DWORD),
+            ("th32DefaultHeapID", ctypes.c_size_t),
+            ("th32ModuleID", wintypes.DWORD),
+            ("cntThreads", wintypes.DWORD),
+            ("th32ParentProcessID", wintypes.DWORD),
+            ("pcPriClassBase", wintypes.LONG),
+            ("dwFlags", wintypes.DWORD),
+            ("szExeFile", wintypes.WCHAR * 260),
+        ]
+
+    snap = k32.CreateToolhelp32Snapshot(0x00000002, 0)
+    if snap in (0, -1, ctypes.c_void_p(-1).value):
+        return 0
+    try:
+        pe = PROCESSENTRY32W()
+        pe.dwSize = ctypes.sizeof(PROCESSENTRY32W)
+        if k32.Process32FirstW(snap, ctypes.byref(pe)):
+            while True:
+                if pe.th32ProcessID == pid:
+                    return int(pe.th32ParentProcessID)
+                if not k32.Process32NextW(snap, ctypes.byref(pe)):
+                    break
+        return 0
+    finally:
+        k32.CloseHandle(snap)
+
+
+def _proc_image_name(pid: int) -> str:
+    if not isinstance(pid, int) or pid <= 0:
         return ""
     from ctypes import wintypes
     k32 = ctypes.windll.kernel32
@@ -126,7 +163,7 @@ def _parent_browser_name(ppid: int) -> str:
     k32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
     k32.QueryFullProcessImageNameW.restype = wintypes.BOOL
     k32.CloseHandle.argtypes = [wintypes.HANDLE]
-    h = k32.OpenProcess(0x1000, False, ppid)
+    h = k32.OpenProcess(0x1000, False, pid)
     if not h:
         return ""
     try:
@@ -137,6 +174,25 @@ def _parent_browser_name(ppid: int) -> str:
         return ""
     finally:
         k32.CloseHandle(h)
+
+
+def _parent_browser_name(ppid: int) -> str:
+    """Walk past wrapper cmd.exe/conhost.exe to identify the real chrome.exe/msedge.exe parent."""
+    cur = ppid
+    first = ""
+    for _ in range(4):
+        name = _proc_image_name(cur)
+        if not name:
+            break
+        if not first:
+            first = name
+        if name not in ("cmd.exe", "conhost.exe", "powershell.exe", "pwsh.exe"):
+            return name
+        nxt = _parent_pid(cur)
+        if not nxt or nxt == cur:
+            break
+        cur = nxt
+    return first
 
 
 def _prune_dead_pid_files() -> None:

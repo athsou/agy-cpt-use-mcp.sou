@@ -104,10 +104,10 @@ def run_static_and_mcp_stdio(tmp: Path, ci_mode: bool = False):
     tools = list_res.get("tools") or []
     schema_errs = [e for t in tools for e in _check_schema_node(t.get("inputSchema"), t["name"])]
     check(
-        "MCP stdio initialize, tools/list (32 tools v6.4.0) & tools/call (get_foreground_window)",
+        "MCP stdio initialize, tools/list (32 tools v6.5.0) & tools/call (get_foreground_window)",
         (proc.returncode, init_res.get("serverInfo", {}).get("version"), len(tools), schema_errs,
          bool(not call_res.get("isError") and '"hwnd"' in call_txt)),
-        lambda r: r == (0, "6.4.0", 32, [], True),
+        lambda r: r == (0, "6.5.0", 32, [], True),
     )
 
     # 3. Optional parity check between TOOLS / SERVER_INSTRUCTIONS and external MCP schema directory
@@ -1044,6 +1044,22 @@ def run_live_playwright_dom_tests(tmp: Path):
             found_frame = page.evaluate(f"{cu_helpers.AB_FIND_JS_V2}({json.dumps({'selector': '#frame-btn', 'index': 0})})")
             found_shadow = page.evaluate(f"{cu_helpers.AB_FIND_JS_V2}({json.dumps({'text': 'Shadow Click', 'index': 0})})")
 
+            # v6.5.0: Material Web Component <md-icon-button> with sibling <button> + slotted <md-icon> must NOT report occludedBy
+            page.evaluate("""() => {
+              const host = document.createElement('md-icon-button');
+              host.id = 'colab-del-host';
+              host.style.cssText = 'position:relative;display:inline-block;width:36px;height:36px;';
+              const sr = host.attachShadow({ mode: 'open' });
+              sr.innerHTML = '<button aria-label="Xóa ô Ctrl+M D" style="position:absolute;inset:0;width:36px;height:36px;"></button>' +
+                             '<span class="icon" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;"><slot></slot></span>';
+              const ico = document.createElement('md-icon');
+              ico.textContent = 'delete';
+              ico.style.cssText = 'display:inline-block;width:24px;height:24px;';
+              host.appendChild(ico);
+              document.body.appendChild(host);
+            }""")
+            res_md_btn = page.evaluate(f"{cu_helpers.AB_FIND_JS_V2}({json.dumps({'text': 'Xóa ô Ctrl+M D', 'index': 0})})")
+
             browser.close()
             check(
                 "Live Playwright DOM: iframe + shadow DOM snapshot/ref/find, modal occlusion, SoM, React input & select",
@@ -1060,9 +1076,10 @@ def run_live_playwright_dom_tests(tmp: Path):
                 lambda flags: all(flags),
             )
             check(
-                "M2 Live Playwright DOM: <label> non-occlusion + AB_FIND_TEXT_WALK_JS & AB_WAIT_WALK_JS across iframe/shadow DOM",
+                "M2 Live Playwright DOM: <label> & Material <md-icon-button> Shadow DOM non-occlusion + AB_FIND_TEXT_WALK_JS & AB_WAIT_WALK_JS",
                 (
                     isinstance(res_lbl_cb, dict) and not res_lbl_cb.get("occludedBy"),
+                    isinstance(res_md_btn, dict) and res_md_btn.get("tag") == "button" and not res_md_btn.get("occludedBy"),
                     isinstance(walk_read_all, str) and "Inner Frame Action" in walk_read_all and "Shadow Click" in walk_read_all,
                     walk_wait_frame is True,
                     walk_wait_shadow is True,
@@ -1870,6 +1887,153 @@ vm.runInContext(code, sandbox);
         ),
         lambda flags: all(flags),
     )
+
+    # v6.5.0: Multi-profile Chrome Bridge pool, CDP timeout buffer, launch_app quoted args, hotkey keys alias, type_text note
+    mp_dir = tmp / "cb_multi"
+    mp_dir.mkdir()
+    p1_ops, p2_ops = [], []
+
+    def _start_mock_profile(tok: str, tabs_rows: list, dl_items: list, ops_log: list):
+        srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        srv.bind(("127.0.0.1", 0))
+        srv.listen(4)
+        port_n = srv.getsockname()[1]
+        stop_ev = threading.Event()
+
+        def _serve_one(c):
+            rf, wf = c.makefile("rb"), c.makefile("wb")
+            try:
+                hi = json.loads(rf.readline() or b"{}")
+                if hi.get("token") != tok:
+                    return
+                wf.write(b'{"ok": true}\n')
+                wf.flush()
+                for raw in rf:
+                    m = json.loads(raw)
+                    op = m.get("op")
+                    ops_log.append((op, m.get("tabId"), m.get("method")))
+                    if op == "ping":
+                        res = {"version": "1.2.0", "attachedTabs": [r["tabId"] for r in tabs_rows if r.get("attached")]}
+                    elif op == "tabs":
+                        res = list(tabs_rows)
+                    elif op == "logs":
+                        res = {"console": [f"from:{tok}:tab={m.get('tabId')}"], "network": []}
+                    elif op == "downloads":
+                        res = {"items": list(dl_items), "recentEvents": []}
+                    elif op == "detach":
+                        for r in tabs_rows:
+                            if r["tabId"] == m.get("tabId"):
+                                r["attached"] = False
+                        res = True
+                    elif op == "cdp":
+                        res = {"result": {"value": f"eval:{tok}:{m.get('tabId')}"}}
+                    else:
+                        res = True
+                    wf.write((json.dumps({"id": m["id"], "result": res}) + "\n").encode())
+                    wf.flush()
+            except Exception:
+                pass
+            finally:
+                c.close()
+
+        def _accept_loop():
+            srv.settimeout(0.2)
+            while not stop_ev.is_set():
+                try:
+                    c, _ = srv.accept()
+                    threading.Thread(target=_serve_one, args=(c,), daemon=True).start()
+                except socket.timeout:
+                    continue
+                except OSError:
+                    break
+
+        t = threading.Thread(target=_accept_loop, daemon=True)
+        t.start()
+        return srv, port_n, stop_ev
+
+    p1_tabs = [{"tabId": 1001, "windowId": 11, "title": "Colab M4 Profile 10", "url": "https://colab.research.google.com/drive/m4", "focused": False, "attached": True}]
+    p2_tabs = [{"tabId": 2002, "windowId": 22, "title": "Telegram Default", "url": "https://web.telegram.org/a/#1", "focused": True, "attached": True}]
+    s1, pt1, ev1 = _start_mock_profile("tok_p1", p1_tabs, [{"id": 1, "filename": "a.pt", "url": "https://a"}], p1_ops)
+    s2, pt2, ev2 = _start_mock_profile("tok_p2", p2_tabs, [{"id": 2, "filename": "b.onnx", "url": "https://b"}], p2_ops)
+    (mp_dir / "chrome_bridge_77001.json").write_text(json.dumps({"pid": 77001, "port": pt1, "token": "tok_p1"}), encoding="utf-8")
+    (mp_dir / "chrome_bridge_77002.json").write_text(json.dumps({"pid": 77002, "port": pt2, "token": "tok_p2"}), encoding="utf-8")
+    # Default chrome_bridge.json only points to Profile 2 (reproducing the exact multi-profile overwrite bug!)
+    (mp_dir / "chrome_bridge.json").write_text(json.dumps({"pid": 77002, "port": pt2, "token": "tok_p2"}), encoding="utf-8")
+
+    orig_mp = (cu.CB_CACHE_DIR, cu.CB_INFO, cu.CB_OWN, dict(cu._CB), cu._cb_call, cu._ab_cdp, cu.trigger_hotkey)
+    try:
+        cu._cb_reset_socket()
+        cu.CB_CACHE_DIR = mp_dir
+        cu.CB_INFO = mp_dir / "chrome_bridge.json"
+        cu.CB_OWN = mp_dir / "chrome_own_tabs.json"
+        cu._AB_CTX["chrome"] = cu._new_browser_ctx()
+
+        mp_tabs_txt = cu.app_browser("tabs", mode="chrome")
+        mp_logs_p1 = cu.app_browser("logs", mode="chrome", tab_id=1001)
+        mp_eval_p1 = cu.app_browser("eval", mode="chrome", tab_id=1001, script="1+1")
+        mp_logs_p2 = cu.app_browser("logs", mode="chrome", tab_id=2002, force=True)
+        mp_dl = cu.app_browser("downloads", mode="chrome")
+        mp_done = cu.app_browser("done", mode="chrome")
+
+        # CDP socket timeout buffer check (+6.0s above timeoutMs)
+        buf_calls = []
+        cu._cb_call = lambda op, timeout=20.0, **kw: (buf_calls.append((op, timeout, kw)), {"ok": True})[1]
+        cu._ab_cdp(cu._AB_CTX["chrome"], {"kind": "chrome", "tabId": 1001, "bridgeKey": "77001:1"}, "Runtime.evaluate", timeout=12.0, expression="1")
+
+        # launch_app native Win32 arg splitting + safety check
+        parsed_chrome_args = cu._split_win_args('--profile-directory="Profile 10" "https://colab.research.google.com/drive/abc?x=1&y=2"')
+        bad_app_err = ""
+        try:
+            cu.launch_app("chrome.exe & calc.exe")
+        except ValueError as exc:
+            bad_app_err = str(exc)
+
+        # hotkey keys alias (dangerous blocked + safe dispatched)
+        hk_sent = []
+        cu.trigger_hotkey = lambda combo: (hk_sent.append(combo), f"Triggered hotkey: {combo}")[1]
+        hk_danger = cu.handle_tool_call("hotkey", {"keys": "alt+f4"})
+        hk_ok = cu.handle_tool_call("hotkey", {"keys": "ctrl+a", "force": True})
+
+        # type_text non-text clipboard fallback no longer emits false UniKey corruption alarm
+        orig_tt = (cu._clipboard_text_only, cu._vn_ime_running, cu.send_unicode_text, cu._focused_ctrl_safe, cu._verify_typed)
+        try:
+            cu._clipboard_text_only = lambda: False
+            cu._vn_ime_running = lambda: "UniKeyNT.exe"
+            cu.send_unicode_text = lambda s: None
+            cu._focused_ctrl_safe = lambda: None
+            cu._verify_typed = lambda text, focused=None, pre_text=None: ""
+            tt_msg = cu.type_text("hello_world_12345")
+        finally:
+            cu._clipboard_text_only, cu._vn_ime_running, cu.send_unicode_text, cu._focused_ctrl_safe, cu._verify_typed = orig_tt
+
+        check(
+            "v6.5.0: Multi-profile Chrome Bridge pool, CDP +6s timeout buffer, launch_app quoted args, hotkey keys alias, type_text note",
+            (
+                "[P1]" in mp_tabs_txt and "[P2]" in mp_tabs_txt and "1001" in mp_tabs_txt and "2002" in mp_tabs_txt,
+                mp_logs_p1.get("console") == ["from:tok_p1:tab=1001"],
+                "eval:tok_p1:1001" in str(mp_eval_p1),
+                mp_logs_p2.get("console") == ["from:tok_p2:tab=2002"],
+                len(mp_dl.get("items") or []) == 2,
+                "Released Chrome debugger (2 tab(s)" in mp_done,
+                bool(buf_calls and buf_calls[0][1] == 18.0 and buf_calls[0][2].get("timeoutMs") == 12000 and buf_calls[0][2].get("_bridge") == "77001:1"),
+                parsed_chrome_args == ["--profile-directory=Profile 10", "https://colab.research.google.com/drive/abc?x=1&y=2"],
+                "shell metacharacters" in bad_app_err,
+                bool(hk_danger.get("isError") and "dangerous hotkey" in hk_danger["content"][0]["text"]),
+                bool(not hk_ok.get("isError") and hk_sent == ["ctrl+a"]),
+                "typed via Unicode" in tt_msg and "UniKeyNT.exe" not in tt_msg,
+            ),
+            lambda flags: all(flags),
+        )
+    finally:
+        ev1.set()
+        ev2.set()
+        s1.close()
+        s2.close()
+        cu._cb_reset_socket()
+        cu.CB_CACHE_DIR, cu.CB_INFO, cu.CB_OWN = orig_mp[0], orig_mp[1], orig_mp[2]
+        cu._CB.update(orig_mp[3])
+        cu._cb_call, cu._ab_cdp, cu.trigger_hotkey = orig_mp[4], orig_mp[5], orig_mp[6]
+        cu._AB_CTX["chrome"] = cu._new_browser_ctx()
 
 
 def main():

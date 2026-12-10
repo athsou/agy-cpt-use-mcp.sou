@@ -2,6 +2,25 @@
 
 All notable changes to `agy-cpt-use-mcp.sou` are documented in this file.
 
+## [6.5.0] — 2026-12-10
+
+### Added & Improved
+- **Multi-Profile `Agy Chrome Bridge v1.2.0` Pool (`src/agy_computer_use_mcp.py`, `chrome-bridge/host/agy_chrome_host.py`):**
+  - Replaced single-socket `_CB` with **`_CB_POOL`**, connecting simultaneously to all live `chrome_bridge_*.json` native host instances (`chrome_browser(action="tabs")` labels multiple active profiles `[P1]` / `[P2]` and routes `tab_id` / `windowId` across `eval`, `logs`, `upload`, `dialog`, `activate`, `close`, `downloads`, and `done`, with `by_pid` ownership tracking in `chrome_own_tabs.json` and per-bridge `cdp_batch` capability caching).
+  - Updated `_parent_browser_name()` via `CreateToolhelp32Snapshot` (`_parent_pid`) to walk past wrapper `cmd.exe`/`conhost.exe`/`powershell.exe` launchers and detect the real `chrome.exe`/`msedge.exe` host process.
+- **Tab-Freeze Isolation & Timeout Guards (`src/agy_computer_use_mcp.py`, `chrome-bridge/extension/background.js`, `manifest.json` `1.2.0`):**
+  - Added a `+6.0s` Python socket timeout buffer above the extension's `timeoutMs` so a frozen page reports an explicit per-tab timeout rather than resetting the bridge socket and triggering blind retries.
+  - Wrapped `chrome.debugger.attach` (`4s`) and `syncAttachedFromTargets` (`2s`) in `withTimeout` guards inside `background.js`.
+- **Material Shadow DOM / `<slot>` Non-Occlusion & Input/Launch Fixes (`src/cu_helpers.py`, `src/agy_computer_use_mcp.py`):**
+  - Upgraded `__agyOccludedBy` with **`__agyComposedContains`** and **`__agySameControlHost`** (`assignedSlot` / `parentNode` / `.host`), fixing false occlusion blocks on nested Web Components (such as `<md-icon-button>` + `<md-icon>`) while keeping modal occlusion blocking strict.
+  - Switched `launch_app` argument parsing to native Win32 `CommandLineToArgvW` (`_split_win_args`) with `subprocess.Popen(..., shell=False)`, supporting `--profile-directory="Profile 10"` and `&` in URLs safely without `cmd.exe`.
+  - Added `keys` alias for `combo` on `hotkey` (consistent across `_guard`, `_dispatch`, and `desktop_batch`) and suppressed noisy UniKey warnings when `type_text` uses `KEYEVENTF_UNICODE`.
+- **Trust & Discoverability (`README.md`, `README.vi.md`):**
+  - Added the free [M8ven Trust Index](https://m8ven.ai/mcp/athsou/agy-cpt-use-mcp.sou) live verification badge alongside Glama and Official MCP Registry links.
+
+### Verified
+- Expanded `tests/test_computer_use.py` to **24/24** checks (adding real Playwright `<md-icon-button>` Shadow DOM non-occlusion and dual mock multi-profile Chrome Bridge tests) and updated `tests/test_computer_use_upgrades.py` (**12/12 OK**).
+
 ## [6.4.0] — 2026-12-06
 
 ### Added & Improved

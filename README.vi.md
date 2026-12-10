@@ -9,7 +9,7 @@
 </p>
 
 <p>
-  <img src="https://img.shields.io/badge/version-v6.4.0-00E5FF?style=for-the-badge&labelColor=0D1422" alt="Version v6.4.0" />
+  <img src="https://img.shields.io/badge/version-v6.5.0-00E5FF?style=for-the-badge&labelColor=0D1422" alt="Version v6.5.0" />
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-0078D6?style=for-the-badge&labelColor=0D1422" alt="Windows 10/11" />
   <img src="https://img.shields.io/badge/python-3.10%2B-3776AB?style=for-the-badge&labelColor=0D1422" alt="Python 3.10+" />
   <img src="https://img.shields.io/badge/MCP%20Tools-32-10B981?style=for-the-badge&labelColor=0D1422" alt="32 MCP Tools" />
@@ -23,6 +23,9 @@
   <a href="https://glama.ai/mcp/servers/athsou/agy-cpt-use-mcp.sou">
     <img src="https://glama.ai/mcp/servers/athsou/agy-cpt-use-mcp.sou/badges/score.svg" alt="Glama MCP Server Score" height="28" />
   </a>
+  <a href="https://m8ven.ai/mcp/athsou/agy-cpt-use-mcp.sou?s=readme">
+    <img src="https://m8ven.ai/badge/mcp/athsou/agy-cpt-use-mcp.sou" alt="M8ven Score" height="28" />
+  </a>
 </p>
 
 <p>
@@ -31,26 +34,25 @@
   <a href="#cài-đặt-nhanh-trong-60-giây">Cài đặt 60s</a> ·
   <a href="#lá-chắn-an-toàn--riêng-tư-đặt-con-người-làm-trung-tâm">An toàn</a> ·
   <a href="#danh-sách-đầy-đủ-32-mcp-tool">32 Tool</a> ·
-  <a href="#mcp-registry--kiểm-thử-trực-tuyến-glama">Glama &amp; Registry</a> ·
+  <a href="#mcp-registry-chỉ-số-tin-cậy--kiểm-thử-trực-tuyến">Tin cậy &amp; Registry</a> ·
   <a href="docs/LAUNCH_POSTS.md">Bài giới thiệu</a>
 </p>
 
 <p align="center">
-  <img src="assets/demo.gif" alt="agy-cpt-use-mcp.sou live showcase — Chrome Bridge v1.1.0, WinRT OCR & ESC Guard" width="880" />
+  <img src="assets/demo.gif" alt="agy-cpt-use-mcp.sou live showcase — Chrome Bridge v1.2.0, WinRT OCR & ESC Guard" width="880" />
 </p>
 
 </div>
 
 ---
 
-## Điểm mới nổi bật trong bản `v6.4.0` (`Agy Chrome Bridge v1.1.0`)
+## Điểm mới nổi bật trong bản `v6.5.0` (`Agy Chrome Bridge v1.2.0`)
 
-Kết quả nâng cấp đo thực tế từ `v6.3.0` -> `v6.4.0`:
-- **`chrome_browser(batch)` nhanh hơn `19.1x` (`1620.9ms -> 84.9ms` cho chuỗi 8 bước):** Nhờ pipeline `cdp_batch` mới trong `chrome-bridge` (`v1.1.0`), gộp phân giải tab 1 lần, bỏ qua kiểm tra `_user_presence()` dư trên tab nền an toàn `[AGENT_WIN]`, và đọc trạng thái 1 lần ở cuối lô — vẫn giữ nguyên khóa an toàn `[CALLING]`/`[BANKING]`/`[PRIVATE_CHAT]`/`[AUTH]` từng bước trước khi đụng tab.
-- **`screenshot(som=True)` nhanh hơn `10.8x` (`125.8ms -> 11.6ms`) & `click` nhanh hơn `5.6x` (`1461ms -> 262ms`):** Gộp chụp snapshot + gắn nhãn `[#N]` trong một pass `SOM_SNAPSHOT_AND_MARK_JS` kèm `rAF` settle.
-- **Định danh `tab_id=` ổn định, `wait(ms=...)`, mở rộng `batch` & tự mở lại `[AGENT_WIN]` đang thu nhỏ:** Dùng `tab_id=` không bị lệch khi mở/đóng tab; `batch` hỗ trợ thêm `eval`, `activate`, `dialog` và giữ đủ ảnh nhiều `screenshot`; cửa sổ `[AGENT_WIN]` bị minimize tự bật lại gọn (`restore_window`, `focused: false`).
-- **Lưu ảnh PNG 1440p lossless nhanh hơn `3.3–7.3x` (`save_png_fast`):** Giảm độ trễ `p95` từ `1083.4ms` xuống `148.6ms` mà giữ nguyên pixel 100%.
-- **WinRT OCR khởi chạy lạnh nhanh hơn `3.3–11.8x` & Overlay cyan `.sou` mở tức thì (`2.8–3.1x`):** Giao tiếp ảnh `BMP` + `warm_ocr_worker()`, và hiển thị ngay khung Win32 trước khi render nốt các frame spinner (`start_overlay` `p50` `523.6ms -> 188.0ms`).
+Các nâng cấp mới trong `v6.5.0`:
+- **Đa profile `Agy Chrome Bridge v1.2.0` (`_CB_POOL`):** Kết nối song song mọi profile Chrome/Edge đang bật native host (gắn nhãn `[P1]` / `[P2]` trong `tabs`), tự định tuyến đúng profile cho mọi lệnh `tab_id` / `windowId` (`eval`, `logs`, `upload`, `dialog`, `downloads`, `done`), tách riêng `chrome_own_tabs.json` theo PID và truy ngược qua `cmd.exe` để nhận đúng tiến trình trình duyệt gốc.
+- **Cô lập lỗi treo tab & bảo vệ timeout:** Cộng thêm `+6.0s` cho socket timeout phía Python và bọc `chrome.debugger.attach` (`4s`) + `syncAttachedFromTargets` (`2s`) trong `background.js`, tránh tình trạng 1 tab đứng hình kéo sập cả cầu nối.
+- **Không chặn nhầm Shadow DOM / `<slot>` Material:** Nâng cấp `__agyOccludedBy` (`__agyComposedContains` & `__agySameControlHost`) giúp click mượt các nút Web Component lồng Shadow DOM (`<md-icon-button>` + `<md-icon>`), vẫn giữ nguyên khóa khi có modal che thật.
+- **`launch_app` an toàn hơn & alias tiện lợi:** Dùng Win32 `CommandLineToArgvW` + `shell=False` trong `launch_app` (hỗ trợ `--profile-directory="Profile 10"` và URL chứa `&` không qua `cmd.exe`), thêm alias `keys` cho `hotkey`, và giữ trọn bộ tối ưu tốc độ từ `v6.4.0` (`19.1x` `batch`, `10.8x` SoM, `3.3–7.3x` `save_png_fast`, `3.3–11.8x` WinRT OCR lạnh, `2.8–3.1x` overlay `.sou`).
 
 ---
 
@@ -87,7 +89,7 @@ Hầu hết các trình điều khiển máy tính (Computer Use) bằng AI khi 
 
 ```mermaid
 flowchart TB
-    Client["MCP Client (Claude Desktop / Cursor / Windsurf / Antigravity)"] <-->|"Stdio JSON-RPC 2.0"| Server["agy_computer_use_mcp.py (v6.4.0 - 32 Tools)"]
+    Client["MCP Client (Claude Desktop / Cursor / Windsurf / Antigravity)"] <-->|"Stdio JSON-RPC 2.0"| Server["agy_computer_use_mcp.py (v6.5.0 - 32 Tools)"]
 
     Server --> Desktop["Nhân Win32 & UIA (cu_helpers.py + agy_screen_overlay.py)"]
     Server --> Vision["Thị giác & WinRT OCR (Windows.Media.Ocr + SoM + Lưới 3 tầng)"]
@@ -109,7 +111,7 @@ flowchart TB
 - **Không chiếm chuột, không chiếm bàn phím:** Mọi thao tác đọc DOM, click, gõ chữ, chọn dropdown, upload file, chụp ảnh hay soi console/network đều chạy ngầm qua `chrome.debugger` + cầu nối TCP `127.0.0.1` xác thực token (`agy_chrome_host.py`). Bạn vẫn rê chuột và gõ phím bình thường trên màn hình của mình.
 - **Không chiếm tab, không làm phiền cửa sổ chính:** AI không bao giờ tự giật tab `[USER_HERE]` bạn đang đọc/gõ. Khi máy đang có tab `[CALLING]`, `[AUDIBLE]`, `[PRIVATE_CHAT]` hoặc `[BANKING]` (hoặc truyền `new_window=true`), `chrome_browser(action="open")` tự mở hoặc tái sử dụng một cửa sổ Chrome nền tách biệt (`[AGENT_WIN]`, `focused: false`) và giữ nguyên focus cửa sổ của bạn — cửa sổ chính **không bị đẻ thêm tab lạ** và **không bị dính thanh thông báo `"started debugging this browser"`**.
 - **Tôn trọng `F12` DevTools & kích thước cửa sổ người dùng:** Extension từ chối chen ngang vào tab bạn đang mở sẵn `F12` DevTools, chặn đổi `viewport`/`device` trên tab thường (ngoài `[AGENT_WIN]`) trừ khi bạn truyền `force=true`, và thu hồi debugger gọn gàng khi gọi `action="done"` (kèm tự ngắt sau 120s rảnh).
-- **Giữ nguyên tài khoản thật + Pipeline `v1.1.0`:** Dùng luôn phiên đăng nhập sẵn (Gmail, Zalo, Thuế điện tử, Cổng dịch vụ công, hệ thống nội bộ), xuyên qua `<iframe>`, **OOPIF** cross-origin, Shadow DOM, input React, hỗ trợ **`cdp_batch` (tăng tốc `batch` `19.1x`)**, tự phục hồi `[AGENT_WIN]` đang thu nhỏ (`restore_window`, `focused: false`), và tự nối lại kết nối khi Service Worker MV3 ngủ đông (`syncAttachedFromTargets` + `chrome.storage.session`).
+- **Giữ nguyên tài khoản thật + Pipeline `v1.2.0` đa profile:** Dùng luôn phiên đăng nhập sẵn (Gmail, Zalo, Thuế điện tử, Cổng dịch vụ công, hệ thống nội bộ) trên nhiều profile Chrome/Edge cùng lúc (`[P1]`/`[P2]`), xuyên qua `<iframe>`, **OOPIF** cross-origin, Shadow DOM / `<slot>`, input React, hỗ trợ **`cdp_batch` (tăng tốc `batch` `19.1x`)**, cô lập timeout khi tab treo, tự phục hồi `[AGENT_WIN]` đang thu nhỏ (`restore_window`, `focused: false`), và tự nối lại kết nối khi Service Worker MV3 ngủ đông (`syncAttachedFromTargets` + `chrome.storage.session`).
 
 ---
 
@@ -342,11 +344,12 @@ python tests/test_computer_use.py
 
 ---
 
-## MCP Registry & Kiểm thử trực tuyến (Glama)
+## MCP Registry, Chỉ số tin cậy & Kiểm thử trực tuyến
 
-Bạn có thể xem trước toàn bộ lược đồ **32 MCP tool**, điểm đánh giá chất lượng và thử nghiệm trực tuyến trước khi cài trên máy:
+Bạn có thể xem trước toàn bộ lược đồ **32 MCP tool**, báo cáo kiểm toán bảo mật độc lập và thử nghiệm trực tuyến trước khi cài trên máy:
 
 - **Trang danh bạ Glama:** [glama.ai/mcp/servers/athsou/agy-cpt-use-mcp.sou](https://glama.ai/mcp/servers/athsou/agy-cpt-use-mcp.sou) — hỗ trợ thử trực tuyến qua [MCP Inspector](https://glama.ai/mcp/inspector).
+- **M8ven Trust Index:** [![M8ven Score](https://m8ven.ai/badge/mcp/athsou/agy-cpt-use-mcp.sou)](https://m8ven.ai/mcp/athsou/agy-cpt-use-mcp.sou?s=readme) — huy hiệu kiểm định bảo mật & mức độ tin cậy theo từng commit.
 - **Official MCP Registry ID:** `io.github.athsou/agy-cpt-use-mcp` ([`server.json`](server.json) kèm gói `.mcpb` đã kiểm băm trên [GitHub Releases](https://github.com/athsou/agy-cpt-use-mcp.sou/releases/latest)).
 
 <p align="center">

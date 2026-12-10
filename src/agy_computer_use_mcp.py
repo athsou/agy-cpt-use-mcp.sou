@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Antigravity Native Computer & Browser Automation MCP Server (v6.4.0).
+Antigravity Native Computer & Browser Automation MCP Server (v6.5.0).
 Standalone MCP server (stdio, JSON-RPC 2.0), Windows only.
 
 Architecture:
@@ -57,7 +57,7 @@ if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 import cu_helpers
 
-SERVER_VERSION = "6.4.0"
+SERVER_VERSION = "6.5.0"
 _SELF_ELEVATED = cu_helpers.is_current_process_elevated()
 _SESSION_GRANT = {"hwnd_root": 0, "allow_while_calling": False}
 
@@ -944,10 +944,8 @@ def type_text(text: str, hit_enter: bool = False, method: str = "auto",
     kept = ""
     if use_paste and not _clipboard_text_only():
         use_paste = False  # pasting would destroy the user's copied image / files / formatted text
-        kept = " (typed instead of pasting: the clipboard holds an image, files or formatted content, left untouched)"
-        if ime:
-            kept += (f"; {ime} (Vietnamese input method) is running and may change typed letters/digits - check the "
-                     f"result, use set_value, or ask the user to switch it to English")
+        kept = (" (typed via Unicode instead of pasting: the clipboard holds an image, files or formatted content, "
+                "left untouched; note code editors may auto-close brackets when typing)")
     elif use_paste and ime and len(text) <= PASTE_THRESHOLD:
         kept = f" (via the clipboard because {ime} is running; the previous text clipboard was restored)"
     pre_text = None if is_pwd else _read_focused_text(focused, len(text) + 50)
@@ -1842,15 +1840,53 @@ APP_ALIASES = {
 }
 
 
-def _app_path_registered(exe: str) -> bool:
+def _resolve_app_path(exe: str) -> str | None:
+    """Resolve an executable name or path to an absolute binary path (direct, PATH, or Windows App Paths)."""
+    cand = exe.strip().strip('"')
+    if not cand:
+        return None
+    if os.path.exists(cand):
+        return cand
+    found = shutil.which(cand)
+    if found:
+        return found
+    reg_name = cand if cand.lower().endswith(".exe") else cand + ".exe"
     import winreg
     for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
         try:
-            winreg.CloseKey(winreg.OpenKey(hive, rf"Software\Microsoft\Windows\CurrentVersion\App Paths\{exe}"))
-            return True
+            with winreg.OpenKey(hive, rf"Software\Microsoft\Windows\CurrentVersion\App Paths\{reg_name}") as k:
+                val, _ = winreg.QueryValueEx(k, "")
+                path = os.path.expandvars(str(val or "").strip().strip('"'))
+                if path and os.path.exists(path):
+                    return path
         except OSError:
             continue
-    return False
+    return None
+
+
+def _app_path_registered(exe: str) -> bool:
+    return _resolve_app_path(exe) is not None
+
+
+def _split_win_args(args: str) -> list[str]:
+    """Parse a Windows command-line argument string natively (supports quoted args & backslashes without cmd.exe)."""
+    text = (args or "").strip()
+    if not text:
+        return []
+    shell32 = ctypes.windll.shell32
+    shell32.CommandLineToArgvW.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(ctypes.c_int)]
+    shell32.CommandLineToArgvW.restype = ctypes.POINTER(wintypes.LPWSTR)
+    k32.LocalFree.argtypes = [wintypes.HLOCAL]
+    k32.LocalFree.restype = wintypes.HLOCAL
+    argc = ctypes.c_int(0)
+    # Prefix dummy argv[0] because CommandLineToArgvW applies special program-name quoting rules to argv[0].
+    argv_ptr = shell32.CommandLineToArgvW("x " + text, ctypes.byref(argc))
+    if not argv_ptr:
+        raise ValueError("Could not parse command-line arguments")
+    try:
+        return [argv_ptr[i] for i in range(1, argc.value)]
+    finally:
+        k32.LocalFree(argv_ptr)
 
 
 _START_APPS_CACHE = {"t": 0.0, "links": {}, "uwp": {}}
@@ -1891,17 +1927,24 @@ def _find_start_menu_item(query: str) -> tuple[str, str] | None:
 def launch_app(app: str, args: str = "", wait: float = 15.0) -> str:
     """Start an app by alias, exe name, full path, URI (ms-settings:...) or Start-menu name, then wait for its window."""
     target = APP_ALIASES.get(_norm(app), app.strip())
-    if any(ch in target + args for ch in '&|<>^"'):
-        raise ValueError("app/args must not contain shell metacharacters (& | < > ^ \")")
+    if any(ch in target for ch in '&|<>^"\r\n\x00') or any(ch in (args or "") for ch in '\r\n\x00'):
+        raise ValueError("app/args must not contain control characters or shell metacharacters in app name")
     before = {w["hwnd"] for w in enum_open_windows(True)}
     fg0 = int(u32.GetForegroundWindow() or 0)
     is_uri = re.match(r"^[a-z][a-z0-9+.-]+:(?![\\/])", target, re.I) is not None
-    if os.path.exists(target) or is_uri:
+    argv = _split_win_args(args)
+    resolved_exe = None if is_uri else _resolve_app_path(target)
+    if is_uri:
+        if argv:
+            raise ValueError("URI apps do not accept command-line args")
         how = target
-        os.startfile(target) if not args else subprocess.Popen(f'start "" "{target}" {args}', shell=True)
-    elif shutil.which(target) or _app_path_registered(target if target.lower().endswith(".exe") else target + ".exe"):
+        os.startfile(target)
+    elif resolved_exe:
         how = target
-        subprocess.Popen(f'start "" "{target}" {args}', shell=True)
+        if not argv and not resolved_exe.lower().endswith((".exe", ".com", ".bat", ".cmd")):
+            os.startfile(resolved_exe)
+        else:
+            subprocess.Popen([resolved_exe, *argv], shell=False)
     else:
         found = _find_start_menu_item(app)
         if not found:
@@ -1909,7 +1952,7 @@ def launch_app(app: str, args: str = "", wait: float = 15.0) -> str:
                                f"path, URI or Start-menu entry)")
         how = f"Start menu '{found[0]}'"
         if found[1].startswith("shell:"):
-            subprocess.Popen(["explorer.exe", found[1]])
+            subprocess.Popen(["explorer.exe", found[1]], shell=False)
         else:
             os.startfile(found[1])
     deadline = time.time() + max(1.0, min(float(wait), 60.0))
@@ -2459,7 +2502,10 @@ CB_SETUP = ("The Agy Chrome Bridge is not connected. Chrome/Edge must be open wi
             "(once: run chrome-bridge/install.py, then chrome://extensions -> Developer mode -> Load unpacked -> "
             f"{_BRIDGE_EXT_DIR}, then reload the extension if just updated). "
             "Ask the user to do that, or use app_browser / desktop tools.")
-_CB = {"sock": None, "file": None, "seq": itertools.count(1)}
+_CB = {"sock": None, "file": None, "seq": itertools.count(1), "key": None}
+_CB_POOL: dict[str, dict] = {}
+_CB_TAB_BRIDGE: dict[int, str] = {}
+_CB_WIN_BRIDGE: dict[int, str] = {}
 _CB_CAPS: dict[str, object] = {"cdp_batch": None}
 CB_OWN = CB_CACHE_DIR / "chrome_own_tabs.json"
 
@@ -2494,6 +2540,36 @@ def _cb_info_candidates() -> list[Path]:
     return out + alive_list + other_list
 
 
+def _cb_info_entries() -> list[tuple[str, dict, Path, bool]]:
+    """Deduplicated (bridge_key, info_dict, path, is_primary) for all candidate Chrome bridges."""
+    entries: list[tuple[str, dict, Path, bool]] = []
+    seen_keys: set[str] = set()
+    primary_key: str | None = None
+    if CB_INFO.is_file():
+        try:
+            pinfo = json.loads(CB_INFO.read_text(encoding="utf-8"))
+            if pinfo.get("port") and pinfo.get("token"):
+                primary_key = f"{pinfo.get('pid') or 0}:{int(pinfo['port'])}"
+        except (OSError, ValueError, TypeError):
+            primary_key = None
+    for p in _cb_info_candidates():
+        try:
+            info = json.loads(p.read_text(encoding="utf-8"))
+            port = int(info["port"])
+            token = str(info["token"])
+            if not token or port <= 0:
+                continue
+            pid = int(info.get("pid") or 0)
+            key = f"{pid}:{port}"
+            if key in seen_keys:
+                continue
+            seen_keys.add(key)
+            entries.append((key, info, p, key == primary_key))
+        except (OSError, ValueError, TypeError, KeyError):
+            continue
+    return entries
+
+
 def _cb_bridge_pid():
     for p in _cb_info_candidates():
         try:
@@ -2503,16 +2579,46 @@ def _cb_bridge_pid():
     return None
 
 
-def _cb_own(add: int | None = None, remove: int | None = None) -> set:
-    pid = _cb_bridge_pid()
+def _cb_own(add: int | None = None, remove: int | None = None, bridge_pid: int | None = None) -> set:
+    entries = _cb_info_entries()
+    active_pids = {int(info.get("pid") or 0) for _, info, _, _ in entries if info.get("pid")}
+    default_pid = bridge_pid if bridge_pid is not None else _cb_bridge_pid()
+    if default_pid:
+        active_pids.add(int(default_pid))
+    by_pid: dict[str, list[int]] = {}
     try:
         data = json.loads(CB_OWN.read_text(encoding="utf-8"))
-        own = set(data["tabs"]) if data.get("bridge_pid") == pid else set()
-    except (OSError, ValueError, KeyError):
-        own = set()
+        if isinstance(data.get("by_pid"), dict):
+            for k_pid, tlist in data["by_pid"].items():
+                try:
+                    ip = int(k_pid)
+                except (ValueError, TypeError):
+                    continue
+                if ip in active_pids or _cb_pid_alive(ip):
+                    by_pid[str(ip)] = sorted({int(x) for x in (tlist or [])})
+        elif data.get("bridge_pid") is not None:
+            ip = int(data["bridge_pid"])
+            if ip in active_pids or _cb_pid_alive(ip):
+                by_pid[str(ip)] = sorted({int(x) for x in (data.get("tabs") or [])})
+    except (OSError, ValueError, KeyError, TypeError):
+        by_pid = {}
+    if add is not None:
+        key_p = str(int(default_pid or 0))
+        cur = set(by_pid.get(key_p, []))
+        cur.add(int(add))
+        by_pid[key_p] = sorted(cur)
+    if remove is not None:
+        rem = int(remove)
+        for k_p in list(by_pid.keys()):
+            by_pid[k_p] = [x for x in by_pid[k_p] if x != rem]
+            if not by_pid[k_p]:
+                del by_pid[k_p]
+    own = {tid for tlist in by_pid.values() for tid in tlist}
     if add is not None or remove is not None:
-        own = (own | {add} if add is not None else own) - ({remove} if remove is not None else set())
-        CB_OWN.write_text(json.dumps({"bridge_pid": pid, "tabs": sorted(own)}), encoding="utf-8")
+        CB_OWN.write_text(
+            json.dumps({"bridge_pid": default_pid, "tabs": sorted(own), "by_pid": by_pid}),
+            encoding="utf-8",
+        )
     return own
 
 
@@ -2542,40 +2648,205 @@ def _cb_diagnose_error() -> str:
             f"(extension not loaded in this Chrome profile, or needs Reload in chrome://extensions).\n{CB_SETUP}")
 
 
-def _cb_reset_socket() -> None:
+def _cb_close_entry(entry: dict | None) -> None:
+    if not entry:
+        return
+    if entry.get("sock") is not None:
+        try:
+            entry["sock"].close()
+        except Exception:
+            pass
+    entry.update(sock=None, file=None, cdp_batch=None)
+
+
+def _cb_reset_socket(key: str | None = None) -> None:
+    if key is not None:
+        ent = _CB_POOL.pop(key, None)
+        _cb_close_entry(ent)
+        if _CB.get("key") == key:
+            _CB.update(sock=None, file=None, key=None)
+            _CB_CAPS["cdp_batch"] = None
+        return
+    for ent in list(_CB_POOL.values()):
+        _cb_close_entry(ent)
+    _CB_POOL.clear()
+    _CB_TAB_BRIDGE.clear()
+    _CB_WIN_BRIDGE.clear()
     if _CB.get("sock") is not None:
         try:
             _CB["sock"].close()
         except Exception:
             pass
-    _CB.update(sock=None, file=None)
+    _CB.update(sock=None, file=None, key=None)
     _CB_CAPS["cdp_batch"] = None
 
 
+def _cb_prune_pool_cache_dir() -> None:
+    cur_dir = str(CB_CACHE_DIR)
+    for k in list(_CB_POOL.keys()):
+        if _CB_POOL[k].get("cache_dir") != cur_dir:
+            _cb_close_entry(_CB_POOL.pop(k))
+            if _CB.get("key") == k:
+                _CB.update(sock=None, file=None, key=None)
+
+
+def _cb_connect_entry(key: str, info: dict, info_path: Path) -> dict | None:
+    cur_dir = str(CB_CACHE_DIR)
+    existing = _CB_POOL.get(key)
+    if (
+        existing is not None
+        and existing.get("file") is not None
+        and existing.get("cache_dir") == cur_dir
+        and existing.get("token") == info.get("token")
+        and existing.get("port") == int(info["port"])
+    ):
+        return existing
+    if existing is not None:
+        _cb_close_entry(_CB_POOL.pop(key, None))
+    try:
+        sock = socket.create_connection(("127.0.0.1", int(info["port"])), timeout=3.0)
+        f = sock.makefile("rwb")
+        f.write((json.dumps({"token": info["token"]}) + "\n").encode())
+        f.flush()
+        if json.loads(f.readline() or b"{}").get("ok"):
+            ent = {
+                "key": key,
+                "sock": sock,
+                "file": f,
+                "seq": itertools.count(1),
+                "pid": int(info.get("pid") or 0),
+                "port": int(info["port"]),
+                "token": info["token"],
+                "path": info_path,
+                "cache_dir": cur_dir,
+                "cdp_batch": None,
+            }
+            _CB_POOL[key] = ent
+            return ent
+        sock.close()
+    except (OSError, ValueError, KeyError):
+        if info_path != CB_INFO:
+            try:
+                stale_pid = info.get("pid")
+                if stale_pid and not _cb_pid_alive(int(stale_pid)):
+                    info_path.unlink(missing_ok=True)
+            except (OSError, ValueError, TypeError):
+                pass
+    return None
+
+
+def _cb_connect_all() -> list[dict]:
+    """Connect to every live Agy Chrome Bridge native host (supports multiple Chrome profiles in parallel)."""
+    _cb_prune_pool_cache_dir()
+    entries = _cb_info_entries()
+    live_keys: set[str] = set()
+    connected: list[dict] = []
+    primary_ent: dict | None = None
+    for key, info, info_path, is_primary in entries:
+        ent = _cb_connect_entry(key, info, info_path)
+        if ent is not None:
+            live_keys.add(key)
+            connected.append(ent)
+            if is_primary and primary_ent is None:
+                primary_ent = ent
+    for k in list(_CB_POOL.keys()):
+        if k not in live_keys:
+            _cb_close_entry(_CB_POOL.pop(k))
+            if _CB.get("key") == k:
+                _CB.update(sock=None, file=None, key=None)
+    if connected:
+        chosen = primary_ent or connected[0]
+        _CB.update(sock=chosen["sock"], file=chosen["file"], key=chosen["key"])
+    return connected
+
+
 def _cb_connect() -> None:
+    _cb_prune_pool_cache_dir()
     if _CB["file"] is not None:
         return
-    for info_path in _cb_info_candidates():
-        try:
-            info = json.loads(info_path.read_text(encoding="utf-8"))
-            sock = socket.create_connection(("127.0.0.1", int(info["port"])), timeout=5)
-            f = sock.makefile("rwb")
-            f.write((json.dumps({"token": info["token"]}) + "\n").encode())
-            f.flush()
-            if json.loads(f.readline() or b"{}").get("ok"):
-                _CB.update(sock=sock, file=f)
-                return
-            sock.close()
-        except (OSError, ValueError, KeyError):
-            if info_path != CB_INFO:
-                try:
-                    stale_pid = json.loads(info_path.read_text(encoding="utf-8")).get("pid")
-                    if stale_pid and not _cb_pid_alive(int(stale_pid)):
-                        info_path.unlink(missing_ok=True)
-                except (OSError, ValueError, TypeError):
-                    pass
-            continue
+    connected = _cb_connect_all()
+    if connected:
+        return
     raise RuntimeError(_cb_diagnose_error())
+
+
+_ORIG_CB_CONNECT = _cb_connect
+
+
+def _cb_select_bridge(op: str, kw: dict, bridge_key: str | None = None) -> dict:
+    """Resolve which live Chrome Bridge socket should handle this op."""
+    _cb_prune_pool_cache_dir()
+    if bridge_key:
+        ent = _CB_POOL.get(bridge_key)
+        if ent and ent.get("file") is not None:
+            return ent
+        for k, info, p, _ in _cb_info_entries():
+            if k == bridge_key:
+                ent = _cb_connect_entry(k, info, p)
+                if ent is not None:
+                    return ent
+    if "tabId" in kw and kw["tabId"] is not None:
+        try:
+            tid_i = int(kw["tabId"])
+        except (ValueError, TypeError):
+            tid_i = None
+        if tid_i is not None:
+            bk = _CB_TAB_BRIDGE.get(tid_i)
+            if bk:
+                ent = _CB_POOL.get(bk)
+                if ent and ent.get("file") is not None:
+                    return ent
+                for k, info, p, _ in _cb_info_entries():
+                    if k == bk:
+                        ent = _cb_connect_entry(k, info, p)
+                        if ent is not None:
+                            return ent
+            if op != "tabs":
+                # Discover owning bridge across all open profiles before falling back to primary.
+                for b in _cb_connect_all():
+                    try:
+                        rows = _cb_raw_request(b, "tabs", timeout=4.0) or []
+                    except Exception:
+                        continue
+                    for r in rows:
+                        if r.get("tabId") is not None:
+                            _CB_TAB_BRIDGE[int(r["tabId"])] = b["key"]
+                        if r.get("windowId") is not None:
+                            _CB_WIN_BRIDGE[int(r["windowId"])] = b["key"]
+                bk = _CB_TAB_BRIDGE.get(tid_i)
+                if bk and bk in _CB_POOL and _CB_POOL[bk].get("file") is not None:
+                    return _CB_POOL[bk]
+    if "windowId" in kw and kw["windowId"] is not None:
+        try:
+            wid_i = int(kw["windowId"])
+        except (ValueError, TypeError):
+            wid_i = None
+        if wid_i is not None:
+            bk = _CB_WIN_BRIDGE.get(wid_i)
+            if bk and bk in _CB_POOL and _CB_POOL[bk].get("file") is not None:
+                return _CB_POOL[bk]
+    connected = _cb_connect_all()
+    if connected:
+        if _CB.get("key") in _CB_POOL and _CB_POOL[_CB["key"]].get("file") is not None:
+            return _CB_POOL[_CB["key"]]
+        return connected[0]
+    raise RuntimeError(_cb_diagnose_error())
+
+
+def _cb_raw_request(ent: dict, op: str, timeout: float = 20.0, **kw):
+    n = next(ent["seq"])
+    ent["sock"].settimeout(timeout)
+    ent["file"].write((json.dumps({"id": n, "op": op, **kw}) + "\n").encode())
+    ent["file"].flush()
+    while True:
+        line = ent["file"].readline()
+        if not line:
+            raise OSError("bridge closed")
+        m = json.loads(line)
+        if m.get("id") == n:
+            if "error" in m:
+                raise RuntimeError(f"Chrome: {m['error']}")
+            return m.get("result")
 
 
 def _is_cb_readonly(op: str, kw: dict, explicit: bool = False) -> bool:
@@ -2615,34 +2886,13 @@ def _is_cb_readonly(op: str, kw: dict, explicit: bool = False) -> bool:
     return False
 
 
-def _cb_ping_probe(timeout: float = 2.0) -> bool:
+def _cb_ping_probe(timeout: float = 2.0, _bridge: str | None = None) -> bool:
     try:
-        _cb_connect()
-        n = next(_CB["seq"])
-        _CB["sock"].settimeout(timeout)
-        _CB["file"].write((json.dumps({"id": n, "op": "ping"}) + "\n").encode())
-        _CB["file"].flush()
-        while True:
-            line = _CB["file"].readline()
-            if not line:
-                raise OSError("bridge closed")
-            m = json.loads(line)
-            if m.get("id") == n:
-                return "error" not in m
-    except Exception:
-        _cb_reset_socket()
-        return False
-
-
-def _cb_call(op: str, timeout: float = 20.0, **kw):
-    ro_explicit = bool(kw.pop("_read_only", False))
-    read_only = _is_cb_readonly(op, kw, explicit=ro_explicit)
-    for attempt in (1, 2):
-        _cb_connect()
-        n = next(_CB["seq"])
-        try:
+        if _cb_connect is not _ORIG_CB_CONNECT:
+            _cb_connect()
+            n = next(_CB["seq"])
             _CB["sock"].settimeout(timeout)
-            _CB["file"].write((json.dumps({"id": n, "op": op, **kw}) + "\n").encode())
+            _CB["file"].write((json.dumps({"id": n, "op": "ping"}) + "\n").encode())
             _CB["file"].flush()
             while True:
                 line = _CB["file"].readline()
@@ -2650,50 +2900,168 @@ def _cb_call(op: str, timeout: float = 20.0, **kw):
                     raise OSError("bridge closed")
                 m = json.loads(line)
                 if m.get("id") == n:
-                    if "error" in m:
-                        raise RuntimeError(f"Chrome: {m['error']}")
-                    return m.get("result")
-        except (OSError, socket.timeout, TimeoutError) as exc:
+                    return "error" not in m
+        ent = _cb_select_bridge("ping", {}, bridge_key=_bridge)
+        _cb_raw_request(ent, "ping", timeout=timeout)
+        return True
+    except Exception:
+        if _cb_connect is not _ORIG_CB_CONNECT:
             _cb_reset_socket()
+        else:
+            _cb_reset_socket(_bridge)
+        return False
+
+
+def _cb_timeout_error_msg(op: str, exc: Exception, kw: dict) -> str:
+    if isinstance(exc, (socket.timeout, TimeoutError)) and kw.get("tabId") is not None:
+        return (f"Chrome did not answer {op} ({type(exc).__name__}) on tab_id={kw['tabId']} "
+                f"(tab renderer may be frozen/heavy or blocked by a JS dialog; try action='dialog', 'reload', or 'done')")
+    return f"Chrome did not answer {op} ({type(exc).__name__}); is Chrome/Edge still open?"
+
+
+def _cb_call(op: str, timeout: float = 20.0, **kw):
+    ro_explicit = bool(kw.pop("_read_only", False))
+    bridge_key = kw.pop("_bridge", None)
+    read_only = _is_cb_readonly(op, kw, explicit=ro_explicit)
+    use_legacy = (_cb_connect is not _ORIG_CB_CONNECT) or (
+        bridge_key is None and _CB.get("file") is not None and not _CB_POOL
+    )
+    for attempt in (1, 2):
+        ent = None
+        bkey = bridge_key
+        if use_legacy:
+            _cb_connect()
+            n = next(_CB["seq"])
+            try:
+                _CB["sock"].settimeout(timeout)
+                _CB["file"].write((json.dumps({"id": n, "op": op, **kw}) + "\n").encode())
+                _CB["file"].flush()
+                while True:
+                    line = _CB["file"].readline()
+                    if not line:
+                        raise OSError("bridge closed")
+                    m = json.loads(line)
+                    if m.get("id") == n:
+                        if "error" in m:
+                            raise RuntimeError(f"Chrome: {m['error']}")
+                        return m.get("result")
+            except (OSError, socket.timeout, TimeoutError) as exc:
+                _cb_reset_socket()
+                is_to = isinstance(exc, (socket.timeout, TimeoutError))
+                if attempt == 2:
+                    raise RuntimeError(_cb_timeout_error_msg(op, exc, kw))
+                if is_to:
+                    if read_only and (op == "ping" or _cb_ping_probe(2.0)):
+                        continue
+                    raise RuntimeError(_cb_timeout_error_msg(op, exc, kw))
+            continue
+
+        ent = _cb_select_bridge(op, kw, bridge_key=bkey)
+        bkey = ent["key"]
+        try:
+            return _cb_raw_request(ent, op, timeout=timeout, **kw)
+        except (OSError, socket.timeout, TimeoutError) as exc:
+            _cb_reset_socket(bkey)
             is_to = isinstance(exc, (socket.timeout, TimeoutError))
             if attempt == 2:
-                raise RuntimeError(f"Chrome did not answer {op} ({type(exc).__name__}); is Chrome/Edge still open?")
+                raise RuntimeError(_cb_timeout_error_msg(op, exc, kw))
             if is_to:
-                if read_only and (op == "ping" or _cb_ping_probe(2.0)):
+                if read_only and (op == "ping" or _cb_ping_probe(2.0, _bridge=bkey)):
                     continue
-                raise RuntimeError(f"Chrome did not answer {op} ({type(exc).__name__}); is Chrome/Edge still open?")
+                raise RuntimeError(_cb_timeout_error_msg(op, exc, kw))
+
+
+_ORIG_CB_CALL = _cb_call
+
+
+def _cb_format_target_row(t: dict, bridge_key: str | None = None, bridge_pid: int | None = None,
+                          profile_tag: str = "", collide: bool = False) -> dict | None:
+    url = t.get("url") or ""
+    if not re.match(r"^(https?|file):", url):
+        return None
+    title = t.get("title") or ""
+    audible = bool(t.get("audible"))
+    muted = bool(t.get("muted"))
+    wtype = t.get("windowType") or "normal"
+    tab_id = t["tabId"]
+    tid_str = f"chrome:{bridge_pid}:{tab_id}" if (collide and bridge_pid) else f"chrome:{tab_id}"
+    row = {
+        "kind": "chrome",
+        "id": tid_str,
+        "tabId": tab_id,
+        "windowId": t.get("windowId"),
+        "windowType": wtype,
+        "windowState": t.get("windowState") or "normal",
+        "windowFocused": bool(t.get("windowFocused")),
+        "url": url,
+        "title": title,
+        "focused": bool(t.get("focused")),
+        "audible": audible,
+        "muted": muted,
+        "pinned": bool(t.get("pinned")),
+        "incognito": bool(t.get("incognito")),
+        "isAgentWindow": bool(t.get("isAgentWindow")),
+        "attached": t.get("attached"),
+        "dialog": t.get("dialog"),
+        "category": cu_helpers.classify_browser_tab(url, title, audible, muted, wtype),
+    }
+    if bridge_key:
+        row["bridgeKey"] = bridge_key
+    if bridge_pid:
+        row["bridgePid"] = bridge_pid
+    if profile_tag:
+        row["profileTag"] = profile_tag
+    if collide and bridge_pid:
+        row["displayTabId"] = f"{bridge_pid}:{tab_id}"
+    return row
 
 
 def _cb_targets() -> list[dict]:
-    out = []
-    for t in _cb_call("tabs"):
-        url = t.get("url") or ""
-        if not re.match(r"^(https?|file):", url):
+    if _cb_call is not _ORIG_CB_CALL or _cb_connect is not _ORIG_CB_CONNECT:
+        out = []
+        for t in _cb_call("tabs"):
+            row = _cb_format_target_row(t)
+            if row is not None:
+                out.append(row)
+        return out
+    bridges = _cb_connect_all()
+    if not bridges:
+        raise RuntimeError(_cb_diagnose_error())
+    # Deterministic profile numbering across calls (by pid, port)
+    ordered = sorted(bridges, key=lambda b: (b.get("pid") or 0, b.get("port") or 0))
+    multi = len(ordered) > 1
+    raw_batches: list[tuple[dict, str, list[dict]]] = []
+    first_err: Exception | None = None
+    for idx, b in enumerate(ordered, 1):
+        ptag = f"P{idx}" if multi else ""
+        try:
+            rows = _cb_call("tabs", timeout=5.0, _bridge=b["key"]) or []
+            raw_batches.append((b, ptag, rows))
+        except Exception as exc:
+            if first_err is None:
+                first_err = exc
             continue
-        title = t.get("title") or ""
-        audible = bool(t.get("audible"))
-        muted = bool(t.get("muted"))
-        wtype = t.get("windowType") or "normal"
-        out.append({
-            "kind": "chrome",
-            "id": f"chrome:{t['tabId']}",
-            "tabId": t["tabId"],
-            "windowId": t.get("windowId"),
-            "windowType": wtype,
-            "windowState": t.get("windowState") or "normal",
-            "windowFocused": bool(t.get("windowFocused")),
-            "url": url,
-            "title": title,
-            "focused": bool(t.get("focused")),
-            "audible": audible,
-            "muted": muted,
-            "pinned": bool(t.get("pinned")),
-            "incognito": bool(t.get("incognito")),
-            "isAgentWindow": bool(t.get("isAgentWindow")),
-            "attached": t.get("attached"),
-            "dialog": t.get("dialog"),
-            "category": cu_helpers.classify_browser_tab(url, title, audible, muted, wtype),
-        })
+    if not raw_batches and first_err is not None:
+        raise first_err
+    seen_tids: dict[int, int] = {}
+    for _, _, rows in raw_batches:
+        for t in rows:
+            tid = t.get("tabId")
+            if tid is not None:
+                seen_tids[int(tid)] = seen_tids.get(int(tid), 0) + 1
+    out: list[dict] = []
+    for b, ptag, rows in raw_batches:
+        for t in rows:
+            tid = t.get("tabId")
+            if tid is not None:
+                _CB_TAB_BRIDGE[int(tid)] = b["key"]
+            if t.get("windowId") is not None:
+                _CB_WIN_BRIDGE[int(t["windowId"])] = b["key"]
+            collide = tid is not None and seen_tids.get(int(tid), 0) > 1
+            row = _cb_format_target_row(t, bridge_key=b["key"], bridge_pid=b.get("pid"),
+                                        profile_tag=ptag, collide=collide)
+            if row is not None:
+                out.append(row)
     return out
 
 
@@ -2768,6 +3136,11 @@ def _ab_on_event(ctx: dict, tid: str, method: str, p: dict) -> None:
                                 "mode": p.get("mode", "selectSingle")}
 
 
+def _cb_target_kw(t: dict | None) -> dict:
+    bk = t.get("bridgeKey") if isinstance(t, dict) else None
+    return {"_bridge": bk} if bk else {}
+
+
 def _ab_cdp(ctx: dict, t: dict, method: str, timeout: float = 20.0, **params):
     ro_flag = bool(params.pop("_read_only", False))
     session_id = params.pop("_session_id", None)
@@ -2775,7 +3148,11 @@ def _ab_cdp(ctx: dict, t: dict, method: str, timeout: float = 20.0, **params):
         extra_cb = {"sessionId": session_id} if session_id else {}
         if ro_flag:
             extra_cb["_read_only"] = True
-        return _cb_call("cdp", timeout, tabId=t["tabId"], timeoutMs=int(max(1, timeout) * 1000),
+        extra_cb.update(_cb_target_kw(t))
+        # Keep Python socket timeout > extension timeoutMs (+6s for attach/enableDomains) so the extension returns
+        # a clean per-tab CDP timeout error without dropping the bridge socket or triggering 44s blind retries.
+        sock_to = float(max(1.0, timeout)) + 6.0
+        return _cb_call("cdp", sock_to, tabId=t["tabId"], timeoutMs=int(max(1, timeout) * 1000),
                         method=method, params=params, **extra_cb) or {}
     if ctx["dialogs"].get(t["id"]) and method != "Page.handleJavaScriptDialog":
         dlg = ctx["dialogs"][t["id"]]
@@ -2806,7 +3183,21 @@ def _ab_cdp(ctx: dict, t: dict, method: str, timeout: float = 20.0, **params):
             ctx["ws"].pop(t["id"], None)
 
 
-def _cb_supports_cdp_batch() -> bool:
+def _cb_supports_cdp_batch(bridge_key: str | None = None) -> bool:
+    if bridge_key and bridge_key in _CB_POOL:
+        cached = _CB_POOL[bridge_key].get("cdp_batch")
+        if cached is not None:
+            return bool(cached)
+        try:
+            info = _cb_call("ping", timeout=2.0, _bridge=bridge_key)
+            ver = str((info or {}).get("version") or "0") if isinstance(info, dict) else "0"
+            parts = tuple(int(p) for p in ver.split(".")[:3] if p.isdigit())
+            ok = parts >= (1, 1, 0)
+        except Exception:
+            ok = False
+        if bridge_key in _CB_POOL:
+            _CB_POOL[bridge_key]["cdp_batch"] = ok
+        return ok
     cached = _CB_CAPS.get("cdp_batch")
     if cached is not None:
         return bool(cached)
@@ -2826,22 +3217,27 @@ _ORIG_AB_CDP = _ab_cdp
 
 def _ab_cdp_batch(ctx: dict, t: dict, commands: list[dict], timeout: float = 20.0,
                   read_only: bool = False) -> list[dict]:
+    bkey = t.get("bridgeKey")
     if (
         t.get("kind") == "chrome"
         and len(commands) > 1
         and _ab_cdp is _ORIG_AB_CDP
-        and _cb_supports_cdp_batch()
+        and _cb_supports_cdp_batch(bkey)
     ):
         try:
             kw = {"tabId": t["tabId"], "timeoutMs": int(max(1, timeout) * 1000), "commands": commands}
             if read_only:
                 kw["_read_only"] = True
-            res = _cb_call("cdp_batch", timeout, **kw)
+            kw.update(_cb_target_kw(t))
+            res = _cb_call("cdp_batch", float(max(1.0, timeout)) + 6.0, **kw)
             if isinstance(res, list) and len(res) == len(commands):
                 return [r or {} for r in res]
         except RuntimeError as exc:
             if "unknown op" in str(exc).lower():
-                _CB_CAPS["cdp_batch"] = False
+                if bkey and bkey in _CB_POOL:
+                    _CB_POOL[bkey]["cdp_batch"] = False
+                else:
+                    _CB_CAPS["cdp_batch"] = False
             else:
                 raise
     out = []
@@ -3010,10 +3406,13 @@ def _ab_ui_close_tab(ctx: dict, t: dict) -> bool:
     return False
 
 
-def _cb_new_tab(url: str, isolate: bool = False, new_window: bool = False) -> dict:
+def _cb_new_tab(url: str, isolate: bool = False, new_window: bool = False,
+                bridge_key: str | None = None) -> dict:
     # Open about:blank and attach debugger (Network/Runtime/FocusEmulation) BEFORE navigating so initial page requests & logs are captured.
     fg0 = int(u32.GetForegroundWindow() or 0) if (isolate or new_window) else 0
-    created = _cb_call("create", url="about:blank", active=False, isolate=bool(isolate), newWindow=bool(new_window))
+    extra = {"_bridge": bridge_key} if bridge_key else {}
+    created = _cb_call("create", url="about:blank", active=False, isolate=bool(isolate),
+                       newWindow=bool(new_window), **extra)
     if fg0 and created.get("newWindow"):
         try:
             _sleep(0.05)
@@ -3023,24 +3422,35 @@ def _cb_new_tab(url: str, isolate: bool = False, new_window: bool = False) -> di
         except Exception:
             pass
     tab_id = created["tabId"]
-    _cb_own(add=tab_id)
+    used_bkey = bridge_key or _CB.get("key")
+    used_pid = (_CB_POOL.get(used_bkey) or {}).get("pid") if used_bkey else None
+    if used_bkey:
+        _CB_TAB_BRIDGE[int(tab_id)] = used_bkey
+        if created.get("windowId") is not None:
+            _CB_WIN_BRIDGE[int(created["windowId"])] = used_bkey
+    _cb_own(add=tab_id, bridge_pid=used_pid)
     stub = {"kind": "chrome", "id": f"chrome:{tab_id}", "tabId": tab_id, "url": "about:blank",
             "title": "", "focused": False, "attached": False, "windowId": created.get("windowId"),
             "isAgentWindow": bool(isolate or new_window), "windowState": "normal"}
+    if used_bkey:
+        stub["bridgeKey"] = used_bkey
+    if used_pid:
+        stub["bridgePid"] = used_pid
     _ab_prep(_AB_CTX["chrome"], stub, "chrome")
     _ab_cdp(_AB_CTX["chrome"], stub, "Page.navigate", url=url)
     deadline = time.time() + 10
     while time.time() < deadline:
         for t in _cb_targets():
-            if t["tabId"] == tab_id:
+            if t["tabId"] == tab_id and (not used_bkey or not t.get("bridgeKey") or t.get("bridgeKey") == used_bkey):
                 return t
         _sleep(0.05)
     return {**stub, "url": url, "attached": True}
 
 
-def _ab_new_tab(ctx: dict, mode: str, url: str, isolate: bool = False, new_window: bool = False) -> dict | None:
+def _ab_new_tab(ctx: dict, mode: str, url: str, isolate: bool = False, new_window: bool = False,
+                bridge_key: str | None = None) -> dict | None:
     if mode == "chrome":
-        return _cb_new_tab(url, isolate=isolate, new_window=new_window)
+        return _cb_new_tab(url, isolate=isolate, new_window=new_window, bridge_key=bridge_key)
     new = _ab_ui_new_tab()
     if new:
         _ab_prep(ctx, new, mode)
@@ -3146,12 +3556,16 @@ def _ab_pick_by_id(ctx: dict, mode: str, tab_id: int | str) -> dict:
         raise RuntimeError("No browser tab is open: start with action='open' and a url")
     want = str(tab_id).strip()
     for t in targets:
-        if str(t.get("tabId", "")) == want or str(t.get("id", "")) == want:
+        if (
+            str(t.get("displayTabId", "")) == want
+            or str(t.get("tabId", "")) == want
+            or str(t.get("id", "")) == want
+        ):
             return t
     if want.startswith("chrome:"):
         bare = want.split(":", 1)[1]
         for t in targets:
-            if str(t.get("tabId", "")) == bare:
+            if str(t.get("displayTabId", "")) == bare or str(t.get("tabId", "")) == bare:
                 return t
     raise RuntimeError(f"Tab with tab_id={tab_id!r} not found (closed or invalid; call action='tabs' to list open tabs)")
 
@@ -3500,7 +3914,7 @@ def _ab_exec_step(ctx: dict, mode: str, t: dict, action: str, *,
 
     if action == "dialog":
         if mode == "chrome":
-            res = _cb_call("dialog", tabId=t["tabId"], accept=accept, promptText=text)
+            res = _cb_call("dialog", tabId=t["tabId"], accept=accept, promptText=text, **_cb_target_kw(t))
         else:
             params = {"accept": bool(accept)}
             if text is not None:
@@ -3511,7 +3925,7 @@ def _ab_exec_step(ctx: dict, mode: str, t: dict, action: str, *,
     if action == "logs":
         if mode == "chrome":
             return _cb_call("logs", tabId=t["tabId"], filter=log_filter or "", allResources=all_resources,
-                            errorsOnly=bool(errors_only), limit=log_limit, clear=clear)
+                            errorsOnly=bool(errors_only), limit=log_limit, clear=clear, **_cb_target_kw(t))
         logs = ctx["logs"].get(t["id"]) or {"console": [], "network": []}
         flt = (log_filter or "").lower()
         c_rows = [
@@ -3546,7 +3960,7 @@ def _ab_exec_step(ctx: dict, mode: str, t: dict, action: str, *,
         body = _ab_eval(ctx, t, js, read_only=True)
         if mode == "chrome":
             try:
-                sessions = _cb_call("cdp_sessions", tabId=t["tabId"]) or []
+                sessions = _cb_call("cdp_sessions", tabId=t["tabId"], **_cb_target_kw(t)) or []
             except Exception:
                 sessions = []
             if body is None and selector:
@@ -3592,7 +4006,7 @@ def _ab_exec_step(ctx: dict, mode: str, t: dict, action: str, *,
             oopif_n = 0
         if oopif_n == 0 and mode == "chrome":
             try:
-                oopif_n = len(_cb_call("cdp_sessions", tabId=t["tabId"]) or [])
+                oopif_n = len(_cb_call("cdp_sessions", tabId=t["tabId"], **_cb_target_kw(t)) or [])
             except Exception:
                 oopif_n = 0
         if oopif_n > 0:
@@ -3604,13 +4018,13 @@ def _ab_exec_step(ctx: dict, mode: str, t: dict, action: str, *,
         if mode == "chrome" and t.get("windowState") == "minimized":
             if t.get("isAgentWindow") and t.get("windowId") is not None:
                 try:
-                    _cb_call("restore_window", windowId=t["windowId"])
+                    _cb_call("restore_window", windowId=t["windowId"], **_cb_target_kw(t))
                     t["windowState"] = "normal"
                     _sleep(0.08)
                 except RuntimeError as exc:
                     if "unknown op" in str(exc).lower():
                         try:
-                            _cb_call("activate", tabId=t["tabId"])
+                            _cb_call("activate", tabId=t["tabId"], **_cb_target_kw(t))
                             t["windowState"] = "normal"
                             _sleep(0.08)
                         except Exception:
@@ -3714,7 +4128,7 @@ def _ab_exec_step(ctx: dict, mode: str, t: dict, action: str, *,
             raise FileNotFoundError(f"Upload file not found: {missing[0]}")
         hit = _ab_resolve_target(ctx, t, ref, selector or "input[type=file]", text, index)
         if mode == "chrome":
-            res = _cb_call("upload", tabId=t["tabId"], files=abs_files, clickX=hit["x"], clickY=hit["y"])
+            res = _cb_call("upload", tabId=t["tabId"], files=abs_files, clickX=hit["x"], clickY=hit["y"], **_cb_target_kw(t))
             return _st(f"Uploaded {len(abs_files)} file(s) ({res.get('mode', 'ok')}).")
         ctx["choosers"].pop(t["id"], None)
         _ab_cdp(ctx, t, "Page.setInterceptFileChooserDialog", enabled=True)
@@ -3778,7 +4192,7 @@ def _ab_exec_step(ctx: dict, mode: str, t: dict, action: str, *,
                 dom_ok = bool(_ab_eval(ctx, t, walk_js, read_only=True))
                 if not dom_ok and mode == "chrome":
                     try:
-                        for sid in (_cb_call("cdp_sessions", tabId=t["tabId"]) or []):
+                        for sid in (_cb_call("cdp_sessions", tabId=t["tabId"], **_cb_target_kw(t)) or []):
                             if _ab_eval(ctx, t, walk_js, session_id=sid, read_only=True):
                                 dom_ok = True
                                 where_note = " (in OOPIF frame)"
@@ -3819,7 +4233,7 @@ def _ab_exec_step(ctx: dict, mode: str, t: dict, action: str, *,
         if mode == "chrome":
             if t["tabId"] not in _cb_own():
                 return "That is one of the user's own tabs; only tabs opened by this tool are closed. Use action='done'."
-            _cb_call("close", tabId=t["tabId"])
+            _cb_call("close", tabId=t["tabId"], **_cb_target_kw(t))
             _cb_own(remove=t["tabId"])
             ctx["last"] = None
             return "Closed the tab."
@@ -3871,18 +4285,33 @@ def app_browser(action: str, url: str | None = None, tab: int | None = None, sel
                     pass
             if tab_id is not None:
                 tgt = _ab_pick_by_id(ctx, mode, tab_id)
-                _cb_call("detach", tabId=tgt["tabId"])
+                _cb_call("detach", tabId=tgt["tabId"], **_cb_target_kw(tgt))
                 detached += 1
             elif tab is not None:
                 targets = _cb_targets()
                 if 0 <= int(tab) < len(targets):
-                    _cb_call("detach", tabId=targets[int(tab)]["tabId"])
+                    tgt = targets[int(tab)]
+                    _cb_call("detach", tabId=tgt["tabId"], **_cb_target_kw(tgt))
                     detached += 1
             elif not own:
-                for row in _cb_call("tabs"):
-                    if row.get("attached"):
-                        _cb_call("detach", tabId=row["tabId"])
-                        detached += 1
+                if _cb_call is _ORIG_CB_CALL and _cb_connect is _ORIG_CB_CONNECT:
+                    for b in _cb_connect_all():
+                        try:
+                            b_rows = _cb_call("tabs", timeout=5.0, _bridge=b["key"]) or []
+                        except Exception:
+                            continue
+                        for row in b_rows:
+                            if row.get("attached"):
+                                try:
+                                    _cb_call("detach", tabId=row["tabId"], _bridge=b["key"])
+                                    detached += 1
+                                except Exception:
+                                    pass
+                else:
+                    for row in _cb_call("tabs"):
+                        if row.get("attached"):
+                            _cb_call("detach", tabId=row["tabId"])
+                            detached += 1
         except RuntimeError:
             pass
         ctx["emu"].clear()
@@ -3891,6 +4320,8 @@ def app_browser(action: str, url: str | None = None, tab: int | None = None, sel
         rows = []
         for i, t in enumerate(_ab_targets(mode)):
             tags = []
+            if t.get("profileTag"):
+                tags.append(f"[{t['profileTag']}]")
             if t.get("focused"):
                 tags.append("[USER_HERE]")
             if t.get("isAgentWindow"):
@@ -3910,12 +4341,29 @@ def app_browser(action: str, url: str | None = None, tab: int | None = None, sel
             if dlg:
                 tags.append(f"[DIALOG:{dlg.get('type')}]")
             tag_s = (" ".join(tags) + " ") if tags else ""
-            tid_val = t.get("tabId") if t.get("tabId") is not None else t.get("id")
+            tid_val = t.get("displayTabId") or (t.get("tabId") if t.get("tabId") is not None else t.get("id"))
             rows.append(f"{i}. [tab_id={tid_val}] {tag_s}{t.get('title', '')[:70]} | {t['url'][:120]}")
         return "\n".join(rows) if rows else "No browser tab is open (action='open', url=...)."
     if action == "downloads":
         if mode != "chrome":
             return "Downloads listing is supported on chrome_browser; for app_browser check local workspace/Downloads."
+        if _cb_call is _ORIG_CB_CALL and _cb_connect is _ORIG_CB_CONNECT:
+            bridges = _cb_connect_all()
+            if len(bridges) > 1:
+                items, events, seen_items = [], [], set()
+                for b in bridges:
+                    try:
+                        res = _cb_call("downloads", timeout=5.0, _bridge=b["key"]) or {}
+                    except Exception:
+                        continue
+                    for it in (res.get("items") or []):
+                        sig = (it.get("id"), it.get("filename"), it.get("url"))
+                        if sig not in seen_items:
+                            seen_items.add(sig)
+                            items.append(it)
+                    events.extend(res.get("recentEvents") or [])
+                events.sort(key=lambda e: e.get("ts") or 0)
+                return {"items": items[:25], "recentEvents": events[-15:]}
         return _cb_call("downloads")
     if action == "open":
         if not url:
@@ -3928,8 +4376,11 @@ def app_browser(action: str, url: str | None = None, tab: int | None = None, sel
                     f"[{dest_cat}:BLOCKED] Opening banking/call URL {url[:80]!r} requires user confirmation (pass force=true)."
                 )
         existing = _ab_targets(mode)
+        open_bkey = None
         if mode == "chrome":
             last_tab = next((x for x in existing if x["id"] == ctx["last"]), None)
+            if last_tab and last_tab.get("bridgeKey"):
+                open_bkey = last_tab["bridgeKey"]
             if tab is None and tab_id is None and (
                 last_tab is None
                 or last_tab.get("category") in ("CALLING", "BANKING", "PRIVATE_CHAT", "EMAIL")
@@ -3947,7 +4398,7 @@ def app_browser(action: str, url: str | None = None, tab: int | None = None, sel
         else:
             isolate = False
         t = (
-            _ab_new_tab(ctx, mode, full_url, isolate=isolate, new_window=bool(new_window))
+            _ab_new_tab(ctx, mode, full_url, isolate=isolate, new_window=bool(new_window), bridge_key=open_bkey)
             if (new_tab or new_window or not existing) else None
         )
         note = (
@@ -3977,7 +4428,7 @@ def app_browser(action: str, url: str | None = None, tab: int | None = None, sel
     if action == "activate":
         ctx["last"] = t["id"]
         if mode == "chrome":
-            _cb_call("activate", tabId=t["tabId"])
+            _cb_call("activate", tabId=t["tabId"], **_cb_target_kw(t))
         else:
             _ab_cdp(ctx, t, "Page.bringToFront")
         return f"Activated tab. {_ab_state(ctx, t)}"
@@ -4039,7 +4490,7 @@ def app_browser(action: str, url: str | None = None, tab: int | None = None, sel
             if act == "activate":
                 ctx["last"] = t_cur["id"]
                 if mode == "chrome":
-                    _cb_call("activate", tabId=t_cur["tabId"])
+                    _cb_call("activate", tabId=t_cur["tabId"], **_cb_target_kw(t_cur))
                     t_cur["focused"] = True
                     t_cur["windowState"] = "normal"
                 else:
@@ -4952,7 +5403,7 @@ def _guard(name: str, args: dict) -> None:
         _release_held_keys()
         raise AbortedError("Aborted by user (ESC). Call start_overlay to begin a new session.")
     if name in ("hotkey", "key_event") and not releasing:
-        combo = args.get("combo") or args.get("key") or ""
+        combo = args.get("combo") or args.get("keys") or args.get("key") or ""
         try:
             vks = _parse_combo(combo)
         except Exception:
@@ -5061,7 +5512,10 @@ def _dispatch(name: str, a: dict):
     if name == "browser_close_tab":
         return browser_close_tab(a.get("hwnd"))
     if name == "hotkey":
-        return trigger_hotkey(a["combo"])
+        combo = a.get("combo") if a.get("combo") is not None else a.get("keys")
+        if combo is None:
+            raise KeyError("combo")
+        return trigger_hotkey(combo)
     if name == "key_event":
         return key_event(a["key"], a["action"], float(a.get("duration", 0.0)))
     if name == "type_text":
@@ -5396,6 +5850,8 @@ def desktop_batch(steps: list, hwnd: int | None = None, shot_id: str | None = No
             else:
                 if mapped == "key_event":
                     sub_args["action"] = raw_step.get("key_action") or "down"
+                if mapped == "hotkey" and "combo" not in sub_args and "keys" in sub_args:
+                    sub_args["combo"] = sub_args.pop("keys")
                 if mapped == "set_value" and "value" not in sub_args and "text" in sub_args:
                     sub_args["value"] = sub_args.pop("text")
                 if st_hwnd and "hwnd" not in sub_args:

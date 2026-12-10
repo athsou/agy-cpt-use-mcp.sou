@@ -106,7 +106,7 @@ the user's Chrome), no desktop mouse or keyboard, so the user can keep working.
 ## The user's Chrome / Edge
 
 - **First choice: `chrome_browser`** - drives the user's real Chrome in background tabs via Agy Chrome Bridge
-  (v1.1.0 MV3 extension, supports OOPIF iframes, `cdp_batch`, console/network buffers, native JS dialogs, file upload chooser, downloads,
+  (v1.2.0 MV3 extension, multi-profile `[P1]`/`[P2]` aggregation, supports OOPIF iframes, `cdp_batch`, console/network buffers, native JS dialogs, file upload chooser, downloads,
   plus `[CALLING]`/`[AUDIBLE]`/`[PRIVATE_CHAT]`/`[BANKING]`/`[AGENT_WIN]` window & tab awareness),
   no mouse or keyboard stolen. Supports all `app_browser` actions (`snapshot` -> `ref=N`, `screenshot(som/region)`,
   `click`, `hover`, `type`, `select`, `upload`, `dialog`, `logs`, `batch`, `activate`) plus `downloads`, `new_window=true`,

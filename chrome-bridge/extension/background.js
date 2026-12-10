@@ -56,10 +56,14 @@ async function syncAttachedFromTargets(force = false) {
   if (_syncPromise && !force) return _syncPromise;
   _syncPromise = (async () => {
     try {
-      const [targets, sess] = await Promise.all([
-        chrome.debugger?.getTargets ? chrome.debugger.getTargets().catch(() => []) : Promise.resolve([]),
-        chrome.storage?.session?.get ? chrome.storage.session.get(['attachedTabs']).catch(() => ({})) : Promise.resolve({}),
-      ]);
+      const [targets, sess] = await withTimeout(
+        Promise.all([
+          chrome.debugger?.getTargets ? chrome.debugger.getTargets().catch(() => []) : Promise.resolve([]),
+          chrome.storage?.session?.get ? chrome.storage.session.get(['attachedTabs']).catch(() => ({})) : Promise.resolve({}),
+        ]),
+        2000,
+        'syncAttachedFromTargets timeout'
+      );
       const sessionAttachedSet = new Set(Array.isArray(sess?.attachedTabs) ? sess.attachedTabs : []);
       const myId = chrome.runtime?.id;
       for (const t of (targets || [])) {
@@ -129,7 +133,11 @@ async function attach(tabId) {
   await syncAttachedFromTargets();
   if (!attached.has(tabId)) {
     try {
-      await chrome.debugger.attach({ tabId }, '1.3');
+      await withTimeout(
+        chrome.debugger.attach({ tabId }, '1.3'),
+        4000,
+        `chrome.debugger.attach timed out on tab ${tabId} (tab renderer may be frozen)`
+      );
       attached.set(tabId, null);
       saveAttachedSession();
     } catch (e) {
@@ -449,7 +457,7 @@ async function handle(m) {
         const res = await withTimeout(
           sendCdp(m.tabId, method, cmd.params || {}, cmd.sessionId || m.sessionId),
           ms,
-          `CDP ${method} timed out after ${ms}ms`
+          `CDP ${method} timed out after ${ms}ms on tab ${m.tabId} (page main thread may be frozen/heavy or JS dialog open; try action='dialog', 'reload', or 'done')`
         );
         results.push(res);
       }
@@ -465,7 +473,7 @@ async function handle(m) {
       return await withTimeout(
         sendCdp(m.tabId, m.method, m.params || {}, m.sessionId),
         ms,
-        `CDP ${m.method} timed out after ${ms}ms`
+        `CDP ${m.method} timed out after ${ms}ms on tab ${m.tabId} (page main thread may be frozen/heavy or JS dialog open; try action='dialog', 'reload', or 'done')`
       );
     }
     case 'logs': {

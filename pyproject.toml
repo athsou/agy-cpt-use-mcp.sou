@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agy-cpt-use-mcp"
-version = "6.4.0"
+version = "6.5.0"
 description = "Windows Native Desktop & Logged-In Chrome Automation MCP Server (32 tools, Win32 UIA, WinRT OCR, Chrome MV3 Bridge, Human-Safe Guardrails)"
 readme = "README.md"
 requires-python = ">=3.10"
