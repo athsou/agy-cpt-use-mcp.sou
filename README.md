@@ -23,8 +23,8 @@
   <a href="https://glama.ai/mcp/servers/athsou/agy-cpt-use-mcp.sou">
     <img src="https://glama.ai/mcp/servers/athsou/agy-cpt-use-mcp.sou/badges/score.svg" alt="Glama MCP Server Score" height="28" />
   </a>
-  <a href="https://m8ven.ai/mcp/athsou/agy-cpt-use-mcp.sou?s=readme">
-    <img src="https://m8ven.ai/badge/mcp/athsou/agy-cpt-use-mcp.sou" alt="M8ven Score" height="28" />
+  <a href="https://m8ven.ai/mcp/athsou-agy-cpt-use-mcp-sou-26sf64?s=readme">
+    <img src="https://m8ven.ai/badge/mcp/athsou-agy-cpt-use-mcp-sou-26sf64?v=c084c36bd4a72c6f9af10ca353f5e499" alt="M8ven Score" height="28" />
   </a>
 </p>
 
@@ -349,7 +349,7 @@ python tests/test_computer_use.py
 You can inspect all **32 tool schemas**, review independent static security findings, and explore this server online before installing locally:
 
 - **Glama Directory & Quality Score:** [glama.ai/mcp/servers/athsou/agy-cpt-use-mcp.sou](https://glama.ai/mcp/servers/athsou/agy-cpt-use-mcp.sou) — test tools directly via [MCP Inspector](https://glama.ai/mcp/inspector).
-- **M8ven Trust Index:** [![M8ven Score](https://m8ven.ai/badge/mcp/athsou/agy-cpt-use-mcp.sou)](https://m8ven.ai/mcp/athsou/agy-cpt-use-mcp.sou?s=readme) — independent security audit & trust verification report.
+- **M8ven Trust Index:** [![M8ven Score](https://m8ven.ai/badge/mcp/athsou-agy-cpt-use-mcp-sou-26sf64?v=c084c36bd4a72c6f9af10ca353f5e499)](https://m8ven.ai/mcp/athsou-agy-cpt-use-mcp-sou-26sf64?s=readme) — independent security audit & trust verification report.
 - **Official MCP Registry ID:** `io.github.athsou/agy-cpt-use-mcp` ([`server.json`](server.json) + signed `.mcpb` bundle in [GitHub Releases](https://github.com/athsou/agy-cpt-use-mcp.sou/releases/latest)).
 
 <p align="center">
