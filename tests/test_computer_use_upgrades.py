@@ -1,8 +1,10 @@
+import ast
 import base64
 import ctypes
 from ctypes import wintypes
 import io
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -689,6 +691,233 @@ vm.runInNewContext(code, sandbox);
             cu._sleep = orig["sleep"]
             cu._AB_CTX["chrome"] = cu._new_browser_ctx()
 
+    def test_all_32_tool_annotations_and_ast_declarations(self):
+        expected = {
+            "start_overlay": (False, False, True, False),
+            "stop_overlay": (False, False, True, False),
+            "list_windows": (True, False, True, False),
+            "launch_app": (False, False, False, True),
+            "get_foreground_window": (True, False, True, False),
+            "focus_window": (False, False, True, False),
+            "wait": (True, False, True, False),
+            "browser_get_active_tab": (True, False, True, False),
+            "browser_open_tab": (False, False, False, True),
+            "browser_navigate": (False, False, True, True),
+            "browser_close_tab": (False, True, False, False),
+            "hotkey": (False, True, False, True),
+            "key_event": (False, True, False, True),
+            "type_text": (False, True, False, True),
+            "mouse_move": (False, False, True, False),
+            "click_screen": (False, True, False, True),
+            "drag": (False, True, False, True),
+            "scroll": (False, False, False, False),
+            "observe": (True, False, True, False),
+            "set_value": (False, True, True, False),
+            "wait_for": (True, False, True, False),
+            "read_text": (True, False, True, False),
+            "ui_tree": (True, False, True, False),
+            "click_element": (False, True, False, True),
+            "capture_window": (True, False, True, False),
+            "take_screenshot": (True, False, True, False),
+            "desktop_batch": (False, True, False, True),
+            "cdp_list_tabs": (True, False, True, False),
+            "cdp_action": (False, True, False, True),
+            "app_browser": (False, True, False, True),
+            "chrome_browser": (False, True, False, True),
+            "macro": (False, True, False, True),
+        }
+        hint_keys = ("readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint")
+        self.assertEqual(len(cu.TOOLS), 32)
+        self.assertEqual({t["name"] for t in cu.TOOLS}, set(expected))
+
+        for tool in cu.TOOLS:
+            name = tool["name"]
+            self.assertIsInstance(tool.get("description"), str)
+            self.assertGreater(len(tool["description"].strip()), 10, f"Empty description for {name}")
+            ann = tool.get("annotations")
+            self.assertIsInstance(ann, dict, f"Missing annotations on {name}")
+            for hk in hint_keys:
+                self.assertIn(hk, ann, f"Missing {hk} on {name}")
+                self.assertIs(type(ann[hk]), bool, f"{name}.{hk} is not bool: {ann[hk]!r}")
+            exp_tuple = expected[name]
+            actual_tuple = tuple(ann[hk] for hk in hint_keys)
+            self.assertEqual(actual_tuple, exp_tuple, f"Annotation mismatch for {name}")
+            if ann["readOnlyHint"]:
+                self.assertFalse(ann["destructiveHint"], f"Read-only tool {name} cannot be destructive")
+                self.assertTrue(ann["idempotentHint"], f"Read-only tool {name} should be idempotent")
+
+        src = (SCRIPTS_DIR / "agy_computer_use_mcp.py").read_text(encoding="utf-8")
+        tree = ast.parse(src)
+        tools_ast = None
+        for node in tree.body:
+            if isinstance(node, ast.Assign):
+                for tgt in node.targets:
+                    if isinstance(tgt, ast.Name) and tgt.id == "TOOLS":
+                        tools_ast = node.value
+                        break
+        self.assertIsInstance(tools_ast, ast.List)
+        self.assertEqual(len(tools_ast.elts), 32)
+        ast_seen = set()
+        for elt in tools_ast.elts:
+            self.assertIsInstance(elt, ast.Dict, "Every entry in TOOLS must be an explicit dict literal")
+            kv = {}
+            for k_node, v_node in zip(elt.keys, elt.values):
+                self.assertIsInstance(k_node, ast.Constant)
+                kv[k_node.value] = v_node
+            self.assertTrue({"name", "description", "annotations", "inputSchema"}.issubset(kv))
+            self.assertIsInstance(kv["name"], ast.Constant)
+            t_name = kv["name"].value
+            ast_seen.add(t_name)
+            ann_node = kv["annotations"]
+            self.assertIsInstance(ann_node, ast.Dict, f"AST annotations for {t_name} must be a dict literal")
+            ann_map = {}
+            for ak, av in zip(ann_node.keys, ann_node.values):
+                self.assertIsInstance(ak, ast.Constant)
+                self.assertIsInstance(av, ast.Constant)
+                self.assertIs(type(av.value), bool, f"AST {t_name}.{ak.value} must be literal bool")
+                ann_map[ak.value] = av.value
+            self.assertEqual(set(ann_map), set(hint_keys))
+            self.assertEqual(tuple(ann_map[hk] for hk in hint_keys), expected[t_name])
+        self.assertEqual(ast_seen, set(expected))
+
+    def test_all_32_tools_dispatch_and_non_windows_sandbox(self):
+        orig = {
+            "stop_overlay": cu.stop_overlay,
+            "list_windows_text": cu.list_windows_text,
+            "browser_get_active_tab": cu.browser_get_active_tab,
+            "browser_open_tab": cu.browser_open_tab,
+            "browser_navigate": cu.browser_navigate,
+            "browser_close_tab": cu.browser_close_tab,
+            "scroll_wheel": cu.scroll_wheel,
+            "wait_for": cu.wait_for,
+            "ui_tree": cu.ui_tree,
+            "capture_screen": cu.capture_screen,
+            "cdp_list_tabs": cu.cdp_list_tabs,
+            "cdp_execute": cu.cdp_execute,
+            "check_abort": cu.check_abort,
+            "_window_snapshot": cu._window_snapshot,
+            "_describe_change": cu._describe_change,
+            "_log_action": cu._log_action,
+            "_to_screen": cu._to_screen,
+        }
+        try:
+            cu.check_abort = lambda: False
+            cu._window_snapshot = lambda: []
+            cu._describe_change = lambda before: ""
+            cu._log_action = lambda *a, **k: None
+            cu._to_screen = lambda x, y, shot_id=None: (int(x), int(y))
+
+            cu.stop_overlay = lambda: "stopped"
+            cu.list_windows_text = lambda include_min=True, query=None: f"wins:{include_min}:{query}"
+            cu.browser_get_active_tab = lambda hwnd=None: "tab:https://example.com"
+            cu.browser_open_tab = lambda url=None, hwnd=None: f"opened:{url}"
+            cu.browser_navigate = lambda url, hwnd=None: f"nav:{url}"
+            cu.browser_close_tab = lambda hwnd=None: "closed"
+            cu.scroll_wheel = lambda direction="down", amount=3, x=None, y=None: f"scrolled:{direction}:{amount}:{x}:{y}"
+            cu.wait_for = lambda query=None, hwnd=None, control_type=None, timeout=10, gone=False, scope="window": f"found:{query}:{gone}"
+            cu.ui_tree = lambda *a, **k: "tree:#1"
+            cu.capture_screen = lambda *a, **k: [{"type": "text", "text": "screen_ok"}]
+            cu.cdp_list_tabs = lambda auto_launch=False: f"cdp_tabs:{auto_launch}"
+            cu.cdp_execute = lambda **kw: f"cdp_ok:{kw.get('url')}"
+
+            checks = [
+                ("stop_overlay", {}, "stopped"),
+                ("list_windows", {"include_minimized": False, "query": "code"}, "wins:False:code"),
+                ("browser_get_active_tab", {}, "tab:https://example.com"),
+                ("browser_open_tab", {"url": "https://example.org", "force": True}, "opened:https://example.org"),
+                ("browser_navigate", {"url": "https://example.net", "force": True}, "nav:https://example.net"),
+                ("browser_close_tab", {"force": True}, "closed"),
+                ("scroll", {"direction": "up", "amount": 5, "x": 10, "y": 20, "force": True}, "scrolled:up:5:10:20"),
+                ("wait_for", {"query": "Save", "gone": True}, "found:Save:True"),
+                ("ui_tree", {"max_lines": 50}, "tree:#1"),
+                ("take_screenshot", {}, "screen_ok"),
+                ("cdp_list_tabs", {"auto_launch": False}, "cdp_tabs:False"),
+                ("cdp_action", {"url": "https://example.com"}, "cdp_ok:https://example.com"),
+            ]
+            for tool_name, tool_args, expected_text in checks:
+                res = cu.handle_tool_call(tool_name, tool_args)
+                self.assertFalse(res.get("isError"), f"{tool_name} returned error: {res}")
+                txt = ((res.get("content") or [{}])[0]).get("text", "")
+                self.assertIn(expected_text, txt)
+        finally:
+            cu.stop_overlay = orig["stop_overlay"]
+            cu.list_windows_text = orig["list_windows_text"]
+            cu.browser_get_active_tab = orig["browser_get_active_tab"]
+            cu.browser_open_tab = orig["browser_open_tab"]
+            cu.browser_navigate = orig["browser_navigate"]
+            cu.browser_close_tab = orig["browser_close_tab"]
+            cu.scroll_wheel = orig["scroll_wheel"]
+            cu.wait_for = orig["wait_for"]
+            cu.ui_tree = orig["ui_tree"]
+            cu.capture_screen = orig["capture_screen"]
+            cu.cdp_list_tabs = orig["cdp_list_tabs"]
+            cu.cdp_execute = orig["cdp_execute"]
+            cu.check_abort = orig["check_abort"]
+            cu._window_snapshot = orig["_window_snapshot"]
+            cu._describe_change = orig["_describe_change"]
+            cu._log_action = orig["_log_action"]
+            cu._to_screen = orig["_to_screen"]
+
+        # Verify 100% of declared tool names are referenced across the test suite
+        suite_text = (
+            (Path(__file__).resolve().parent / "test_computer_use.py").read_text(encoding="utf-8")
+            + "\n"
+            + Path(__file__).read_text(encoding="utf-8")
+        )
+        uncovered = [t["name"] for t in cu.TOOLS if t["name"] not in suite_text]
+        self.assertEqual(uncovered, [], f"Uncovered tools: {uncovered}")
+
+        # Verify non-Windows/Linux sandbox startup: initialize, ping, tools/list, and safe tools/call
+        harness = self.tmp_dir / "linux_sandbox_harness.py"
+        harness.write_text(
+            "\n".join([
+                "import ctypes, sys",
+                f"sys.path.insert(0, {str(SCRIPTS_DIR)!r})",
+                "sys.platform = 'linux'",
+                "sys.modules['ctypes.wintypes'] = None",
+                "if hasattr(ctypes, 'windll'):",
+                "    delattr(ctypes, 'windll')",
+                "if hasattr(ctypes, 'wintypes'):",
+                "    delattr(ctypes, 'wintypes')",
+                "import agy_computer_use_mcp as linux_cu",
+                "linux_cu.main()",
+            ]) + "\n",
+            encoding="utf-8",
+        )
+        reqs = "\n".join(json.dumps(m) for m in [
+            {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2024-11-05"}},
+            {"jsonrpc": "2.0", "method": "notifications/initialized", "params": {}},
+            {"jsonrpc": "2.0", "id": 2, "method": "ping", "params": {}},
+            {"jsonrpc": "2.0", "id": 3, "method": "tools/list", "params": {}},
+            {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "list_windows", "arguments": {}}},
+            {"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "wait", "arguments": {"seconds": 0}}},
+            {"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "nonexistent_tool", "arguments": {}}},
+        ]) + "\n"
+        env = {**os.environ, "TEMP": str(self.tmp_dir), "TMP": str(self.tmp_dir), "AGY_CU_SESSION_ID": "linux_sbx"}
+        proc = subprocess.run(
+            [sys.executable, str(harness)],
+            input=reqs,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env=env,
+            timeout=15,
+        )
+        self.assertEqual(proc.returncode, 0, f"Linux sandbox stderr: {proc.stderr}")
+        replies = {m["id"]: m for m in (json.loads(ln) for ln in proc.stdout.splitlines() if ln.strip())}
+        self.assertEqual(len(replies), 6)
+        tools = replies[3]["result"]["tools"]
+        self.assertEqual(len(tools), 32)
+        for t in tools:
+            for hk in ("readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"):
+                self.assertIs(type(t["annotations"][hk]), bool)
+        self.assertTrue(replies[4]["result"].get("isError"))
+        self.assertIn("requires Windows", replies[4]["result"]["content"][0]["text"])
+        self.assertFalse(replies[5]["result"].get("isError"))
+        self.assertIn("Waited 0.0s", replies[5]["result"]["content"][0]["text"])
+        self.assertTrue(replies[6]["result"].get("isError"))
+        self.assertIn("Unknown tool", replies[6]["result"]["content"][0]["text"])
+
 
     def test_ui_regions_prefix_fallback_and_pyproject_packaging(self):
         import tomllib
@@ -767,6 +996,7 @@ vm.runInNewContext(code, sandbox);
         inst_src = (REPO_ROOT / "chrome-bridge" / "install.py").read_text(encoding="utf-8")
         self.assertIn('"version": "1.2.0"', inst_src)
         self.assertIn('"icons": {"16": "icons/icon16.png", "48": "icons/icon48.png", "128": "icons/icon128.png"}', inst_src)
+
 
 if __name__ == "__main__":
     unittest.main()

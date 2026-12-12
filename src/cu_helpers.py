@@ -8,7 +8,10 @@ from __future__ import annotations
 
 import atexit
 import ctypes
-from ctypes import wintypes
+try:
+    from ctypes import wintypes
+except Exception:
+    wintypes = None
 import json
 import os
 from pathlib import Path

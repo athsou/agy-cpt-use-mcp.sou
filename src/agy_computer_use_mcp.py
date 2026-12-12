@@ -34,7 +34,14 @@ import atexit
 import base64
 import ctypes
 import collections
-from ctypes import wintypes
+import sys
+
+_IS_WINDOWS = sys.platform == "win32"
+if _IS_WINDOWS:
+    from ctypes import wintypes
+else:
+    wintypes = None
+
 import difflib
 import io
 import itertools
@@ -46,7 +53,6 @@ import shutil
 import socket
 import struct
 import subprocess
-import sys
 import threading
 import time
 import unicodedata
@@ -58,94 +64,100 @@ if _HERE not in sys.path:
 import cu_helpers
 
 SERVER_VERSION = "6.5.0"
-_SELF_ELEVATED = cu_helpers.is_current_process_elevated()
+_SELF_ELEVATED = cu_helpers.is_current_process_elevated() if _IS_WINDOWS else False
 _SESSION_GRANT = {"hwnd_root": 0, "allow_while_calling": False}
 
 # ---------------------------------------------------------------- Win32 setup
-u32 = ctypes.windll.user32
-gdi32 = ctypes.windll.gdi32
-k32 = ctypes.windll.kernel32
+if _IS_WINDOWS:
+    u32 = ctypes.windll.user32
+    gdi32 = ctypes.windll.gdi32
+    k32 = ctypes.windll.kernel32
 
-# DPI awareness first: every coordinate below is in physical pixels.
-try:
-    u32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))  # PER_MONITOR_AWARE_V2
-except Exception:
+    # DPI awareness first: every coordinate below is in physical pixels.
     try:
-        u32.SetProcessDPIAware()
+        u32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))  # PER_MONITOR_AWARE_V2
     except Exception:
-        pass
+        try:
+            u32.SetProcessDPIAware()
+        except Exception:
+            pass
 
-u32.GetDC.restype = wintypes.HDC
-u32.GetDC.argtypes = [wintypes.HWND]
-u32.ReleaseDC.argtypes = [wintypes.HWND, wintypes.HDC]
-u32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
-u32.PrintWindow.argtypes = [wintypes.HWND, wintypes.HDC, wintypes.UINT]
-gdi32.CreateCompatibleDC.restype = wintypes.HDC
-gdi32.CreateCompatibleDC.argtypes = [wintypes.HDC]
-gdi32.CreateCompatibleBitmap.restype = wintypes.HBITMAP
-gdi32.CreateCompatibleBitmap.argtypes = [wintypes.HDC, ctypes.c_int, ctypes.c_int]
-gdi32.SelectObject.restype = wintypes.HGDIOBJ
-gdi32.SelectObject.argtypes = [wintypes.HDC, wintypes.HGDIOBJ]
-gdi32.DeleteObject.argtypes = [wintypes.HGDIOBJ]
-gdi32.DeleteDC.argtypes = [wintypes.HDC]
-gdi32.GetDIBits.argtypes = [wintypes.HDC, wintypes.HBITMAP, wintypes.UINT, wintypes.UINT,
-                            ctypes.c_void_p, ctypes.c_void_p, wintypes.UINT]
-u32.GetAncestor.restype = wintypes.HWND
-u32.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
-u32.WindowFromPoint.restype = wintypes.HWND
-u32.WindowFromPoint.argtypes = [wintypes.POINT]
-u32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.c_void_p]
-k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
-k32.OpenProcess.restype = wintypes.HANDLE
-k32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
-k32.GetExitCodeProcess.restype = wintypes.BOOL
-k32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.c_void_p]
-k32.CloseHandle.argtypes = [wintypes.HANDLE]
-u32.SendMessageTimeoutW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM,
-                                    wintypes.UINT, wintypes.UINT, ctypes.c_void_p]
-u32.OpenDesktopW.restype = wintypes.HANDLE
-u32.SetThreadDesktop.argtypes = [wintypes.HANDLE]
-u32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+    u32.GetDC.restype = wintypes.HDC
+    u32.GetDC.argtypes = [wintypes.HWND]
+    u32.ReleaseDC.argtypes = [wintypes.HWND, wintypes.HDC]
+    u32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+    u32.PrintWindow.argtypes = [wintypes.HWND, wintypes.HDC, wintypes.UINT]
+    gdi32.CreateCompatibleDC.restype = wintypes.HDC
+    gdi32.CreateCompatibleDC.argtypes = [wintypes.HDC]
+    gdi32.CreateCompatibleBitmap.restype = wintypes.HBITMAP
+    gdi32.CreateCompatibleBitmap.argtypes = [wintypes.HDC, ctypes.c_int, ctypes.c_int]
+    gdi32.SelectObject.restype = wintypes.HGDIOBJ
+    gdi32.SelectObject.argtypes = [wintypes.HDC, wintypes.HGDIOBJ]
+    gdi32.DeleteObject.argtypes = [wintypes.HGDIOBJ]
+    gdi32.DeleteDC.argtypes = [wintypes.HDC]
+    gdi32.GetDIBits.argtypes = [wintypes.HDC, wintypes.HBITMAP, wintypes.UINT, wintypes.UINT,
+                                ctypes.c_void_p, ctypes.c_void_p, wintypes.UINT]
+    u32.GetAncestor.restype = wintypes.HWND
+    u32.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
+    u32.WindowFromPoint.restype = wintypes.HWND
+    u32.WindowFromPoint.argtypes = [wintypes.POINT]
+    u32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.c_void_p]
+    k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k32.OpenProcess.restype = wintypes.HANDLE
+    k32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    k32.GetExitCodeProcess.restype = wintypes.BOOL
+    k32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.c_void_p]
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    u32.SendMessageTimeoutW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM,
+                                        wintypes.UINT, wintypes.UINT, ctypes.c_void_p]
+    u32.OpenDesktopW.restype = wintypes.HANDLE
+    u32.SetThreadDesktop.argtypes = [wintypes.HANDLE]
+    u32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
 
-# ---------------------------------------------------------------- SendInput structures
-ULONG_PTR = ctypes.c_size_t
-
-
-class KEYBDINPUT(ctypes.Structure):
-    _fields_ = [("wVk", wintypes.WORD), ("wScan", wintypes.WORD), ("dwFlags", wintypes.DWORD),
-                ("time", wintypes.DWORD), ("dwExtraInfo", ULONG_PTR)]
+    # ---------------------------------------------------------------- SendInput structures
+    ULONG_PTR = ctypes.c_size_t
 
 
-class MOUSEINPUT(ctypes.Structure):
-    _fields_ = [("dx", wintypes.LONG), ("dy", wintypes.LONG), ("mouseData", wintypes.DWORD),
-                ("dwFlags", wintypes.DWORD), ("time", wintypes.DWORD), ("dwExtraInfo", ULONG_PTR)]
+    class KEYBDINPUT(ctypes.Structure):
+        _fields_ = [("wVk", wintypes.WORD), ("wScan", wintypes.WORD), ("dwFlags", wintypes.DWORD),
+                    ("time", wintypes.DWORD), ("dwExtraInfo", ULONG_PTR)]
 
 
-class HARDWAREINPUT(ctypes.Structure):
-    _fields_ = [("uMsg", wintypes.DWORD), ("wParamL", wintypes.WORD), ("wParamH", wintypes.WORD)]
+    class MOUSEINPUT(ctypes.Structure):
+        _fields_ = [("dx", wintypes.LONG), ("dy", wintypes.LONG), ("mouseData", wintypes.DWORD),
+                    ("dwFlags", wintypes.DWORD), ("time", wintypes.DWORD), ("dwExtraInfo", ULONG_PTR)]
 
 
-class _INPUT_UNION(ctypes.Union):
-    _fields_ = [("ki", KEYBDINPUT), ("mi", MOUSEINPUT), ("hi", HARDWAREINPUT)]
+    class HARDWAREINPUT(ctypes.Structure):
+        _fields_ = [("uMsg", wintypes.DWORD), ("wParamL", wintypes.WORD), ("wParamH", wintypes.WORD)]
 
 
-class INPUT(ctypes.Structure):
-    _anonymous_ = ("u",)
-    _fields_ = [("type", wintypes.DWORD), ("u", _INPUT_UNION)]
+    class _INPUT_UNION(ctypes.Union):
+        _fields_ = [("ki", KEYBDINPUT), ("mi", MOUSEINPUT), ("hi", HARDWAREINPUT)]
 
 
-u32.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(INPUT), ctypes.c_int]
-u32.SendInput.restype = wintypes.UINT
+    class INPUT(ctypes.Structure):
+        _anonymous_ = ("u",)
+        _fields_ = [("type", wintypes.DWORD), ("u", _INPUT_UNION)]
 
 
-class LASTINPUTINFO(ctypes.Structure):
-    _fields_ = [("cbSize", wintypes.UINT), ("dwTime", wintypes.DWORD)]
+    u32.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(INPUT), ctypes.c_int]
+    u32.SendInput.restype = wintypes.UINT
 
 
-u32.GetLastInputInfo.argtypes = [ctypes.POINTER(LASTINPUTINFO)]
-u32.GetLastInputInfo.restype = wintypes.BOOL
-k32.GetTickCount64.argtypes = []
-k32.GetTickCount64.restype = ctypes.c_uint64
+    class LASTINPUTINFO(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.UINT), ("dwTime", wintypes.DWORD)]
+
+
+    u32.GetLastInputInfo.argtypes = [ctypes.POINTER(LASTINPUTINFO)]
+    u32.GetLastInputInfo.restype = wintypes.BOOL
+    k32.GetTickCount64.argtypes = []
+    k32.GetTickCount64.restype = ctypes.c_uint64
+else:
+    u32 = None
+    gdi32 = None
+    k32 = None
+
 _SELF_INPUT_SPAN = {"t0": 0, "t1": 0, "valid": False}
 
 
@@ -4575,10 +4587,11 @@ def _macro_name(name) -> str:
     return n
 
 
-class _SHFILEOPSTRUCTW(ctypes.Structure):
-    _fields_ = [("hwnd", wintypes.HWND), ("wFunc", wintypes.UINT), ("pFrom", wintypes.LPCWSTR),
-                ("pTo", wintypes.LPCWSTR), ("fFlags", ctypes.c_uint16), ("fAnyOperationsAborted", wintypes.BOOL),
-                ("hNameMappings", ctypes.c_void_p), ("lpszProgressTitle", wintypes.LPCWSTR)]
+if _IS_WINDOWS:
+    class _SHFILEOPSTRUCTW(ctypes.Structure):
+        _fields_ = [("hwnd", wintypes.HWND), ("wFunc", wintypes.UINT), ("pFrom", wintypes.LPCWSTR),
+                    ("pTo", wintypes.LPCWSTR), ("fFlags", ctypes.c_uint16), ("fAnyOperationsAborted", wintypes.BOOL),
+                    ("hNameMappings", ctypes.c_void_p), ("lpszProgressTitle", wintypes.LPCWSTR)]
 
 
 def _recycle(path: Path) -> None:
@@ -4967,12 +4980,26 @@ def macro(action: str, name: str | None = None, description: str = "", params: d
 
 
 # ---------------------------------------------------------------- Tool registry
-def _tool(name, desc, props=None, required=None, read_only=False, destructive=False):
+def _schema(props=None, required=None):
     schema = {"type": "object", "properties": props or {}}
     if required:
         schema["required"] = required
-    return {"name": name, "description": desc, "inputSchema": schema,
-            "annotations": {"readOnlyHint": read_only, "destructiveHint": destructive}}
+    return schema
+
+
+def _tool(name, desc, props=None, required=None, read_only=False, destructive=False,
+          idempotent=False, open_world=False):
+    return {
+        "name": name,
+        "description": desc,
+        "annotations": {
+            "readOnlyHint": bool(read_only),
+            "destructiveHint": bool(destructive),
+            "idempotentHint": bool(idempotent),
+            "openWorldHint": bool(open_world),
+        },
+        "inputSchema": _schema(props, required),
+    }
 
 
 _INT = {"type": "integer"}
@@ -5102,43 +5129,112 @@ _AB_ACTIONS_CORE = ["open", "tabs", "activate", "snapshot", "read", "screenshot"
                     "logs", "batch", "viewport"]
 
 TOOLS = [
-    _tool("start_overlay", "Show the glowing border + banner (click-through) on the target monitor (via hwnd) and arm the ESC abort. "
-                           "After explicit user permission to control a separate window while on a call, pass hwnd + allow_while_calling=true to scope focus solely to that hwnd without needing force=true on every call.",
-          {"title": {"type": "string", "default": "Antigravity đang thao tác trên máy tính của bạn"}, "hwnd": _HWND,
-           "allow_while_calling": {"type": "boolean", "default": False,
-                                   "description": "Scope focus permission strictly to `hwnd` while another window has an active call (requires explicit user permission; never allowed on call/banking/chat windows)"}}),
-    _tool("stop_overlay", "Hide the screen overlay indicator.", read_only=True),
-    _tool("list_windows", "Visible top-level windows: HWND | title | process | size [| minimized] [| [CALLING]/[PRIVATE_CHAT]/[BANKING]/[ADMIN]/[USER_ACTIVE]]. "
-                          "query= filters by title or process (accent-insensitive).",
-          {"include_minimized": {"type": "boolean", "default": True}, "query": {"type": "string"}}, read_only=True),
-    _tool("launch_app", "Open an app and return its window HWND: alias (notepad, calc, paint, explorer, settings, "
-                        "chrome, edge, word, excel, powerpoint...), exe name, full path, URI (ms-settings:display) or "
-                        "the name shown in the Start menu (also Store apps). Waits for the window.",
-          {"app": {"type": "string"}, "args": {"type": "string", "description": "Command-line arguments"},
-           "wait": {"type": "number", "default": 15}}, ["app"]),
-    _tool("get_foreground_window", "HWND, title, class, rect, process, user_idle_ms, user_busy and sensitivity category of the active window.", read_only=True),
-    _tool("focus_window", "Bring a window to the foreground by HWND or title substring, and optionally set state ('normal'|'maximized'|'minimized') or rect=[x,y,width,height].",
-          {"hwnd": _INT, "title": {"type": "string"},
-           "state": {"type": "string", "enum": ["normal", "maximized", "minimized"]},
-           "rect": {"type": "array", "items": _INT, "description": "Optional [x, y, width, height] in physical pixels"},
-           "force": _FORCE}),
-    _tool("wait", "Wait N seconds (max 30); interrupted by abort.", {"seconds": {"type": "number"}},
-          ["seconds"], read_only=True),
-    _tool("browser_get_active_tab", "Read URL and title of the active Chrome/Edge window via UIA (no screenshot).",
-          {"hwnd": _HWND}, read_only=True),
-    _tool("browser_open_tab", "Open a new Chrome tab (Ctrl+T), optionally navigate to a URL.",
-          {"url": {"type": "string"}, "hwnd": _HWND, "force": _FORCE}),
-    _tool("browser_navigate", "Navigate the active browser tab to a URL (Ctrl+L, type URL, Enter; clipboard untouched).",
-          {"url": {"type": "string"}, "hwnd": _HWND, "force": _FORCE}, ["url"]),
-    _tool("browser_close_tab", "Close the active browser tab (Ctrl+W).", {"hwnd": _HWND, "force": _FORCE}, destructive=True),
-    _tool("hotkey", "Press a key combo like 'ctrl+t', 'alt+tab', 'ctrl+/', 'f5'. Pass hwnd to auto-focus (verified) "
-                    "the target window first. Dangerous combos need confirm=true. Pass capture_after=true to also return a fresh gridded screenshot.",
-          {"combo": {"type": "string"}, "hwnd": _HWND_IN, "confirm": _CONFIRM, "force": _FORCE, **_CAPTURE_AFTER_PROPS},
-          ["combo"], destructive=False),
-    _tool("key_event", "Hold or release a key/combo (action=down|up). Pass duration=N (0.05..5.0s) with action='down' to auto-release.",
-          {"key": {"type": "string"}, "action": {"type": "string", "enum": ["down", "up"]}, "hwnd": _HWND_IN,
-           "duration": {"type": "number", "default": 0}, "confirm": _CONFIRM, "force": _FORCE}, ["key", "action"]),
-    _tool("type_text", "Type text into a window. ALWAYS pass hwnd (from launch_app / list_windows / observe): it "
+    {
+        "name": "start_overlay",
+        "description": "Show the glowing border + banner (click-through) on the target monitor (via hwnd) and arm the ESC abort. "
+                       "After explicit user permission to control a separate window while on a call, pass hwnd + allow_while_calling=true to scope focus solely to that hwnd without needing force=true on every call.",
+        "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
+        "inputSchema": _schema(
+            {"title": {"type": "string", "default": "Antigravity đang thao tác trên máy tính của bạn"}, "hwnd": _HWND,
+             "allow_while_calling": {"type": "boolean", "default": False,
+                                     "description": "Scope focus permission strictly to `hwnd` while another window has an active call (requires explicit user permission; never allowed on call/banking/chat windows)"}}
+        ),
+    },
+    {
+        "name": "stop_overlay",
+        "description": "Hide the screen overlay indicator.",
+        "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
+        "inputSchema": _schema(),
+    },
+    {
+        "name": "list_windows",
+        "description": "Visible top-level windows: HWND | title | process | size [| minimized] [| [CALLING]/[PRIVATE_CHAT]/[BANKING]/[ADMIN]/[USER_ACTIVE]]. "
+                       "query= filters by title or process (accent-insensitive).",
+        "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
+        "inputSchema": _schema({"include_minimized": {"type": "boolean", "default": True}, "query": {"type": "string"}}),
+    },
+    {
+        "name": "launch_app",
+        "description": "Open an app and return its window HWND: alias (notepad, calc, paint, explorer, settings, "
+                       "chrome, edge, word, excel, powerpoint...), exe name, full path, URI (ms-settings:display) or "
+                       "the name shown in the Start menu (also Store apps). Waits for the window.",
+        "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False, "openWorldHint": True},
+        "inputSchema": _schema(
+            {"app": {"type": "string"}, "args": {"type": "string", "description": "Command-line arguments"},
+             "wait": {"type": "number", "default": 15}},
+            ["app"],
+        ),
+    },
+    {
+        "name": "get_foreground_window",
+        "description": "HWND, title, class, rect, process, user_idle_ms, user_busy and sensitivity category of the active window.",
+        "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
+        "inputSchema": _schema(),
+    },
+    {
+        "name": "focus_window",
+        "description": "Bring a window to the foreground by HWND or title substring, and optionally set state ('normal'|'maximized'|'minimized') or rect=[x,y,width,height].",
+        "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
+        "inputSchema": _schema(
+            {"hwnd": _INT, "title": {"type": "string"},
+             "state": {"type": "string", "enum": ["normal", "maximized", "minimized"]},
+             "rect": {"type": "array", "items": _INT, "description": "Optional [x, y, width, height] in physical pixels"},
+             "force": _FORCE}
+        ),
+    },
+    {
+        "name": "wait",
+        "description": "Wait N seconds (max 30); interrupted by abort.",
+        "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
+        "inputSchema": _schema({"seconds": {"type": "number"}}, ["seconds"]),
+    },
+    {
+        "name": "browser_get_active_tab",
+        "description": "Read URL and title of the active Chrome/Edge window via UIA (no screenshot).",
+        "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
+        "inputSchema": _schema({"hwnd": _HWND}),
+    },
+    {
+        "name": "browser_open_tab",
+        "description": "Open a new Chrome tab (Ctrl+T), optionally navigate to a URL.",
+        "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False, "openWorldHint": True},
+        "inputSchema": _schema({"url": {"type": "string"}, "hwnd": _HWND, "force": _FORCE}),
+    },
+    {
+        "name": "browser_navigate",
+        "description": "Navigate the active browser tab to a URL (Ctrl+L, type URL, Enter; clipboard untouched).",
+        "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True, "openWorldHint": True},
+        "inputSchema": _schema({"url": {"type": "string"}, "hwnd": _HWND, "force": _FORCE}, ["url"]),
+    },
+    {
+        "name": "browser_close_tab",
+        "description": "Close the active browser tab (Ctrl+W).",
+        "annotations": {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": False, "openWorldHint": False},
+        "inputSchema": _schema({"hwnd": _HWND, "force": _FORCE}),
+    },
+    {
+        "name": "hotkey",
+        "description": "Press a key combo like 'ctrl+t', 'alt+tab', 'ctrl+/', 'f5'. Pass hwnd to auto-focus (verified) "
+                       "the target window first. Dangerous combos need confirm=true. Pass capture_after=true to also return a fresh gridded screenshot.",
+        "annotations": {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": False, "openWorldHint": True},
+        "inputSchema": _schema(
+            {"combo": {"type": "string"}, "hwnd": _HWND_IN, "confirm": _CONFIRM, "force": _FORCE, **_CAPTURE_AFTER_PROPS},
+            ["combo"],
+        ),
+    },
+    {
+        "name": "key_event",
+        "description": "Hold or release a key/combo (action=down|up). Pass duration=N (0.05..5.0s) with action='down' to auto-release.",
+        "annotations": {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": False, "openWorldHint": True},
+        "inputSchema": _schema(
+            {"key": {"type": "string"}, "action": {"type": "string", "enum": ["down", "up"]}, "hwnd": _HWND_IN,
+             "duration": {"type": "number", "default": 0}, "confirm": _CONFIRM, "force": _FORCE},
+            ["key", "action"],
+        ),
+    },
+    {
+        "name": "type_text",
+        "description": "Type text into a window. ALWAYS pass hwnd (from launch_app / list_windows / observe): it "
                        "focuses and verifies that window first; without it the call is refused when another app is "
                        f"in front. method=auto types key events, and pastes text over {PASTE_THRESHOLD} chars or "
                        "whenever a Vietnamese input method (UniKey/EVKey) is running, since it rewrites typed keys - "
@@ -5146,173 +5242,285 @@ TOOLS = [
                        "content are kept by typing instead). For DirectX/game inputs that ignore Ctrl+V, pass method='unicode' "
                        "(KEYEVENTF_UNICODE bypasses UniKey/EVKey Telex hooks) with focus_delay_ms=150 and clear_backspaces=N. "
                        "To REPLACE a normal UIA field's content use set_value. Pass capture_after=true to return a fresh screenshot.",
-          {"text": {"type": "string"}, "enter": {"type": "boolean", "default": False}, "hwnd": _HWND_IN,
-           "method": {"type": "string", "enum": ["auto", "keys", "unicode", "paste"], "default": "auto"},
-           "clear_backspaces": {"type": "integer", "default": 0, "description": "Send End + N Backspaces before typing (for game/canvas inputs that ignore Ctrl+A)"},
-           "focus_delay_ms": {"type": "integer", "default": 0, "description": "Wait N ms before typing so DirectX/game inputs register focus"},
-           "force": _FORCE,
-           **_CAPTURE_AFTER_PROPS}, ["text"]),
-    _tool("mouse_move", "Move the cursor (screen pixels, or image pixels with shot_id).",
-          {"x": _INT, "y": _INT, "hwnd": _HWND_IN, "shot_id": _SHOT, "force": _FORCE}, ["x", "y"]),
-    _tool("click_screen", "Click at a point. Prefer click_element(ref=...). When aiming from a screenshot pass its "
-                          "shot_id and the x,y you see in that image: conversion and window focus are automatic. "
-                          "Without shot_id x,y are physical screen pixels and you should pass hwnd. "
-                          "Use clicks=2/3 for double/triple click. Pass capture_after=true (with delay_ms/include_grid) to click and capture in ONE call.",
-          {"x": _INT, "y": _INT, "button": {"type": "string", "enum": ["left", "right", "middle"], "default": "left"},
-           "double": {"type": "boolean", "default": False},
-           "clicks": {"type": "integer", "default": 1, "description": "1, 2 (double) or 3 (triple click)"},
-           "hwnd": _HWND_IN, "shot_id": _SHOT, "force": _FORCE, **_CAPTURE_AFTER_PROPS}, ["x", "y"]),
-    _tool("drag", "Press at (x1,y1), drag to (x2,y2), release. shot_id / hwnd / capture_after work as in click_screen.",
-          {"x1": _INT, "y1": _INT, "x2": _INT, "y2": _INT,
-           "button": {"type": "string", "enum": ["left", "right", "middle"], "default": "left"},
-           "duration": {"type": "number", "default": 0.4}, "hwnd": _HWND_IN, "shot_id": _SHOT, "force": _FORCE,
-           **_CAPTURE_AFTER_PROPS},
-          ["x1", "y1", "x2", "y2"]),
-    _tool("scroll", "Scroll the wheel, optionally at (x, y). Directions: up/down/left/right. shot_id / hwnd / capture_after work as "
-                    "in click_screen.",
-          {"direction": {"type": "string", "enum": ["up", "down", "left", "right"], "default": "down"},
-           "amount": {"type": "integer", "default": 3}, "x": _INT, "y": _INT, "hwnd": _HWND_IN, "shot_id": _SHOT,
-           "force": _FORCE, **_CAPTURE_AFTER_PROPS}),
-    _tool("observe", "START HERE to see a window: numbered list of its UI elements (#N type 'name' value/state "
-                     "center) from UI Automation, for desktop apps and Chrome/Edge page content alike. Use the #N as "
-                     "ref= in click_element / set_value. interactive_only=true trims static labels; offset=N pages. "
-                     "include_screenshot=true adds an image with a shot_id (include_som=true stamps [#N] badges and auto-adds a coordinate grid when 0 UIA elements exist; include_grid=true forces the grid).",
-          {"hwnd": _HWND, "query": {"type": "string", "description": "Accent-insensitive substring of element name"},
-           "control_type": {"type": "string", "description": "e.g. Button, Edit, Hyperlink, CheckBox (comma-separated allowed)"},
-           "scope": {"type": "string", "enum": ["window", "document"], "default": "window",
-                     "description": "'document' = only the browser page content"},
-           "max_lines": {"type": "integer", "default": 120},
-           "interactive_only": {"type": "boolean", "default": False},
-           "offset": {"type": "integer", "default": 0},
-           "include_screenshot": {"type": "boolean", "default": False},
-           "include_som": {"type": "boolean", "default": False},
-           "max_dim": {"type": "integer", "default": 1000}, **_GRID_PROPS}, read_only=True),
-    _tool("set_value", "Replace the content of a text field / combo box. method=auto uses UIA ValuePattern (no focus "
+        "annotations": {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": False, "openWorldHint": True},
+        "inputSchema": _schema(
+            {"text": {"type": "string"}, "enter": {"type": "boolean", "default": False}, "hwnd": _HWND_IN,
+             "method": {"type": "string", "enum": ["auto", "keys", "unicode", "paste"], "default": "auto"},
+             "clear_backspaces": {"type": "integer", "default": 0, "description": "Send End + N Backspaces before typing (for game/canvas inputs that ignore Ctrl+A)"},
+             "focus_delay_ms": {"type": "integer", "default": 0, "description": "Wait N ms before typing so DirectX/game inputs register focus"},
+             "force": _FORCE,
+             **_CAPTURE_AFTER_PROPS},
+            ["text"],
+        ),
+    },
+    {
+        "name": "mouse_move",
+        "description": "Move the cursor (screen pixels, or image pixels with shot_id).",
+        "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
+        "inputSchema": _schema({"x": _INT, "y": _INT, "hwnd": _HWND_IN, "shot_id": _SHOT, "force": _FORCE}, ["x", "y"]),
+    },
+    {
+        "name": "click_screen",
+        "description": "Click at a point. Prefer click_element(ref=...). When aiming from a screenshot pass its "
+                       "shot_id and the x,y you see in that image: conversion and window focus are automatic. "
+                       "Without shot_id x,y are physical screen pixels and you should pass hwnd. "
+                       "Use clicks=2/3 for double/triple click. Pass capture_after=true (with delay_ms/include_grid) to click and capture in ONE call.",
+        "annotations": {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": False, "openWorldHint": True},
+        "inputSchema": _schema(
+            {"x": _INT, "y": _INT, "button": {"type": "string", "enum": ["left", "right", "middle"], "default": "left"},
+             "double": {"type": "boolean", "default": False},
+             "clicks": {"type": "integer", "default": 1, "description": "1, 2 (double) or 3 (triple click)"},
+             "hwnd": _HWND_IN, "shot_id": _SHOT, "force": _FORCE, **_CAPTURE_AFTER_PROPS},
+            ["x", "y"],
+        ),
+    },
+    {
+        "name": "drag",
+        "description": "Press at (x1,y1), drag to (x2,y2), release. shot_id / hwnd / capture_after work as in click_screen.",
+        "annotations": {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": False, "openWorldHint": True},
+        "inputSchema": _schema(
+            {"x1": _INT, "y1": _INT, "x2": _INT, "y2": _INT,
+             "button": {"type": "string", "enum": ["left", "right", "middle"], "default": "left"},
+             "duration": {"type": "number", "default": 0.4}, "hwnd": _HWND_IN, "shot_id": _SHOT, "force": _FORCE,
+             **_CAPTURE_AFTER_PROPS},
+            ["x1", "y1", "x2", "y2"],
+        ),
+    },
+    {
+        "name": "scroll",
+        "description": "Scroll the wheel, optionally at (x, y). Directions: up/down/left/right. shot_id / hwnd / capture_after work as "
+                       "in click_screen.",
+        "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False, "openWorldHint": False},
+        "inputSchema": _schema(
+            {"direction": {"type": "string", "enum": ["up", "down", "left", "right"], "default": "down"},
+             "amount": {"type": "integer", "default": 3}, "x": _INT, "y": _INT, "hwnd": _HWND_IN, "shot_id": _SHOT,
+             "force": _FORCE, **_CAPTURE_AFTER_PROPS}
+        ),
+    },
+    {
+        "name": "observe",
+        "description": "START HERE to see a window: numbered list of its UI elements (#N type 'name' value/state "
+                       "center) from UI Automation, for desktop apps and Chrome/Edge page content alike. Use the #N as "
+                       "ref= in click_element / set_value. interactive_only=true trims static labels; offset=N pages. "
+                       "include_screenshot=true adds an image with a shot_id (include_som=true stamps [#N] badges and auto-adds a coordinate grid when 0 UIA elements exist; include_grid=true forces the grid).",
+        "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
+        "inputSchema": _schema(
+            {"hwnd": _HWND, "query": {"type": "string", "description": "Accent-insensitive substring of element name"},
+             "control_type": {"type": "string", "description": "e.g. Button, Edit, Hyperlink, CheckBox (comma-separated allowed)"},
+             "scope": {"type": "string", "enum": ["window", "document"], "default": "window",
+                       "description": "'document' = only the browser page content"},
+             "max_lines": {"type": "integer", "default": 120},
+             "interactive_only": {"type": "boolean", "default": False},
+             "offset": {"type": "integer", "default": 0},
+             "include_screenshot": {"type": "boolean", "default": False},
+             "include_som": {"type": "boolean", "default": False},
+             "max_dim": {"type": "integer", "default": 1000}, **_GRID_PROPS}
+        ),
+    },
+    {
+        "name": "set_value",
+        "description": "Replace the content of a text field / combo box. method=auto uses UIA ValuePattern (no focus "
                        "needed) and types into Save As / Open dialogs, which ignore ValuePattern; the result says "
                        "whether the field now holds the value. In a Save As dialog put the FULL path here, then "
                        "click Save.",
-          {"value": {"type": "string"}, "ref": _REF, "name": {"type": "string"}, "automation_id": {"type": "string"},
-           "control_type": {"type": "string"}, "hwnd": _HWND, "index": {"type": "integer", "default": 0},
-           "method": {"type": "string", "enum": ["auto", "pattern", "keys"], "default": "auto"}, "force": _FORCE},
-          ["value"]),
-    _tool("wait_for", "Wait until an element matching query/control_type appears in a window (or disappears with "
-                      "gone=true), instead of fixed waits or repeated screenshots. Returns the element with a ref.",
-          {"query": {"type": "string"}, "control_type": {"type": "string"}, "hwnd": _HWND,
-           "timeout": {"type": "number", "default": 10}, "gone": {"type": "boolean", "default": False},
-           "scope": {"type": "string", "enum": ["window", "document"], "default": "window"}}, read_only=True),
-    _tool("read_text", "Read ALL the text of a web page (Chrome/Edge), document or editor window - or of one element "
+        "annotations": {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False},
+        "inputSchema": _schema(
+            {"value": {"type": "string"}, "ref": _REF, "name": {"type": "string"}, "automation_id": {"type": "string"},
+             "control_type": {"type": "string"}, "hwnd": _HWND, "index": {"type": "integer", "default": 0},
+             "method": {"type": "string", "enum": ["auto", "pattern", "keys"], "default": "auto"}, "force": _FORCE},
+            ["value"],
+        ),
+    },
+    {
+        "name": "wait_for",
+        "description": "Wait until an element matching query/control_type appears in a window (or disappears with "
+                       "gone=true), instead of fixed waits or repeated screenshots. Returns the element with a ref.",
+        "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
+        "inputSchema": _schema(
+            {"query": {"type": "string"}, "control_type": {"type": "string"}, "hwnd": _HWND,
+             "timeout": {"type": "number", "default": 10}, "gone": {"type": "boolean", "default": False},
+             "scope": {"type": "string", "enum": ["window", "document"], "default": "window"}}
+        ),
+    },
+    {
+        "name": "read_text",
+        "description": "Read ALL the text of a web page (Chrome/Edge), document or editor window - or of one element "
                        "via ref - as plain text, paged with start/max_chars. Use it to read pages and documents "
                        "instead of screenshots or scrolling.",
-          {"hwnd": _HWND, "ref": _REF, "start": {"type": "integer", "default": 0},
-           "max_chars": {"type": "integer", "default": 6000}}, read_only=True),
-    _tool("ui_tree", "Same numbered element list as observe (text only, more tuning knobs). "
-                     "Use query= to search by visible text, interactive_only=true for controls only, and offset=N to page.",
-          {"hwnd": _HWND, "query": {"type": "string", "description": "Case-insensitive substring of element name"},
-           "control_type": {"type": "string", "description": "e.g. Button, Edit, Hyperlink, CheckBox (comma-separated allowed)"},
-           "scope": {"type": "string", "enum": ["window", "document"], "default": "window",
-                     "description": "'document' = only the browser page content"},
-           "max_depth": {"type": "integer", "default": 30}, "max_nodes": {"type": "integer", "default": 3000},
-           "max_lines": {"type": "integer", "default": 150},
-           "only_named": {"type": "boolean", "default": True},
-           "interactive_only": {"type": "boolean", "default": False},
-           "offset": {"type": "integer", "default": 0}}, read_only=True),
-    _tool("click_element", "PRIMARY way to click: ref=#N from observe, or find by name (accent-insensitive; exact "
-                           "name beats partial) / automation_id / control_type. Brings the window to the front and "
-                           "clicks the element's center (clicks=2/3 for double/triple click); on failure lists similar names. "
-                           "Pass invoke_only=true to trigger UIA Invoke/Toggle/SelectionItem/ExpandCollapse in the background without stealing focus. Pass capture_after=true to return a fresh screenshot.",
-          {"ref": _REF, "name": {"type": "string"}, "automation_id": {"type": "string"},
-           "control_type": {"type": "string", "description": "e.g. Button, Edit, MenuItem"}, "hwnd": _HWND,
-           "index": {"type": "integer", "default": 0},
-           "button": {"type": "string", "enum": ["left", "right", "middle"], "default": "left"},
-           "double": {"type": "boolean", "default": False},
-           "clicks": {"type": "integer", "default": 1, "description": "1, 2 (double) or 3 (triple click)"},
-           "invoke_only": {"type": "boolean", "default": False,
-                           "description": "Trigger UIA pattern (Invoke/Toggle/Select/Expand) without stealing foreground focus"},
-           "force": _FORCE, **_CAPTURE_AFTER_PROPS}),
-    _tool("capture_window", "Screenshot of one window (works even if covered) with a shot_id for click_screen (tracks live HWND bounds post-focus). "
-                            "Pass shot_id + region=[x1,y1,x2,y2], ref=#N, or preset='default' (from ui_regions.json) to crop 1:1 zoomed detail, "
-                            "include_som=true for [#N] badges (auto-adds 3-tier coordinate grid when 0 UIA elements exist), include_grid=true for a labeled pixel ruler, "
-                            "or ocr=true / ocr_region=[x1,y1,x2,y2] to return fast local Windows.Media.Ocr text + (x,y) coords directly in TextContent.",
-          {"hwnd": _INT, "path": {"type": "string"}, "max_dim": _MAXDIM,
-           "region": {"type": "array", "items": {"type": "integer"}, "description": "Crop 1:1 zoomed [x1,y1,x2,y2]"},
-           "shot_id": _SHOT, "include_som": {"type": "boolean", "default": False},
-           "ref": _REF, "preset": {"type": "string", "description": "Named crop preset in ui_regions.json (e.g. 'default', 'chat_pane')"},
-           **_GRID_PROPS, **_OCR_PROPS}, ["hwnd"], read_only=True),
-    _tool("take_screenshot", "Screenshot of the whole virtual desktop (or 1:1 zoom crop with shot_id + region=[x1,y1,x2,y2]). Pass include_grid=true for a labeled pixel coordinate grid or ocr=true / ocr_region=[...] for local OCR text + coords. Prefer capture_window.",
-          {"path": {"type": "string"}, "max_dim": _MAXDIM,
-           "region": {"type": "array", "items": {"type": "integer"}, "description": "Crop 1:1 zoomed [x1,y1,x2,y2]"},
-           "shot_id": _SHOT, **_GRID_PROPS, **_OCR_PROPS}, read_only=True),
-    _tool("desktop_batch", "Run 1..25 known desktop/game steps (click, click_element, click_ocr, wait_ocr, set_value, type, hotkey, key_event, drag, scroll, wait, capture) "
-                           "in ONE call (pass `steps` or alias `actions`), stopping on the first error and enforcing all ESC/privacy/admin guards on every step. "
-                           "Pass ref_size=[w,h] (when shot_id is unset and hwnd is set) to auto-scale window-relative coords. "
-                           "Defaults to capture_after=true with include_grid=true; pass ocr_region=[x1,y1,x2,y2], ocr_query='...', or ocr_after=true to read menu/button text + (x,y) coords straight in TextContent without an extra read_file turn.",
-          {"steps": {"type": "array", "items": _DESKTOP_BATCH_STEP, "description": "Ordered list of 1..25 steps to execute"},
-           "actions": {"type": "array", "items": _DESKTOP_BATCH_STEP, "description": "Alias for steps"},
-           "hwnd": _HWND_IN, "shot_id": _SHOT, "force": _FORCE,
-           "ref_size": {"type": "array", "items": _INT,
-                        "description": "Reference [width, height] for window-relative coordinates when shot_id is None and hwnd is set"},
-           "step_delay_ms": {"type": "integer", "default": 250, "description": "Pause in ms between consecutive steps (0..3000, default 250)"},
-           "capture_after": {"type": "boolean", "default": True, "description": "Capture the target window after the final step (default true)"},
-           "include_grid": {"type": "boolean", "default": True, "description": "Overlay labeled coordinate grid on the final capture (default true)"},
-           "grid_step": {"type": "integer", "default": 0, "description": "Grid spacing in px (0 = auto: 50/100px)"},
-           "ocr_after": {"type": "boolean", "default": False, "description": "Run fast local Windows.Media.Ocr on the final capture and return text + (x,y) coords in TextContent"},
-           "ocr_region": {"type": "array", "items": {"type": "integer"}, "description": "Run fast local OCR on [x1,y1,x2,y2] of the final capture and return text + (x,y) coords in TextContent"},
-           "ocr_query": {"type": "string", "description": "Filter final capture OCR output to matching text and return @(x,y) click coords"},
-           "max_dim": _MAXDIM}),
-    _tool("cdp_list_tabs", "List tabs (index, title, url) of a Chrome exposing DevTools on the debug port. "
-                           "The user's normal Chrome usually does NOT: then it errors instead of launching a new "
-                           "window unless auto_launch=true.", {"auto_launch": _AUTOLAUNCH}, read_only=True),
-    _tool("cdp_action", "DOM actions via Chrome DevTools Protocol, run in order: url, wait_selector, click_selector, "
-                        "fill_selector+fill_text, press_key, evaluate (JS), read_text, then console / network: the "
-                        "tab's console messages + page errors and its responses (status method type url; images, "
-                        "fonts, css skipped unless all_resources or log_filter), recorded from the first cdp_action "
-                        "on that tab - pass url in the same call to capture a page load. Only for a Chrome with the "
-                        "debug port open (see cdp_list_tabs).",
-          {"url": {"type": "string"}, "tab_index": _INT, "activate": {"type": "boolean"},
-           "new_tab": {"type": "boolean"}, "wait_selector": {"type": "string"}, "timeout_ms": _INT,
-           "click_selector": {"type": "string"}, "fill_selector": {"type": "string"}, "fill_text": {"type": "string"},
-           "press_key": {"type": "string", "description": "Playwright key, e.g. Enter, Control+A"},
-           "evaluate": {"type": "string", "description": "JS expression/function evaluated in the page"},
-           "read_text": {"type": "boolean"}, "max_chars": {"type": "integer", "default": 4000},
-           "console": {"type": "boolean"}, "network": {"type": "boolean"}, "all_resources": {"type": "boolean"},
-           "log_filter": {"type": "string", "description": "substring, case-insensitive"},
-           "log_limit": {"type": "integer", "default": 40}, "clear_logs": {"type": "boolean"},
-           "auto_launch": _AUTOLAUNCH}),
-    _tool("app_browser", "The Antigravity app's OWN built-in browser (right-hand pane, its own profile, works without "
-                         "touching the desktop). Actions: open (url; new_tab), tabs (reports tab_id=...), activate, snapshot (numbered #N "
-                         "DOM tree across same-origin iframes/shadow roots), read, screenshot (som=true stamps [#N] "
-                         "badges; full_page=true; region=[x1,y1,x2,y2] zooms 1:1), click (ref | text | selector | x,y; clicks=2/3), "
-                         "hover, type (ref | selector, text - Vietnamese-safe & React-safe), select (<select> option), "
-                         "upload (files), press (key), scroll (dx/dy), wait (selector | text | network_idle=true | ms), "
-                         "back, forward, reload, close, eval (script/code), dialog (accept), logs (errors_only=true), "
-                         "viewport (viewport=[w,h] | device='mobile'|'desktop'|'reset'), batch (steps: allows snapshot, click, type, select, hover, press, scroll, wait, read, logs, screenshot, dialog, eval, activate). Prefer tab_id= over positional tab=N.",
-          {"action": {"type": "string", "enum": _AB_ACTIONS_CORE}, **_AB_COMMON_PROPS}, ["action"]),
-    _tool("chrome_browser", "The USER'S OWN Chrome (logged-in accounts: Gmail, Zalo, tax, public services...) driven "
-                            "in background tabs by Agy Chrome Bridge without taking mouse/keyboard. Always try THIS "
-                            "before desktop UIA on the user's Chrome. 'tabs' flags [USER_HERE], [AGENT_WIN], [CALLING], "
-                            "[AUDIBLE], [PRIVATE_CHAT], [BANKING], [EMAIL] and reports tab_id=... (prefer tab_id= over positional tab=N). "
-                            "'open' isolates into a separate background Chrome window ([AGENT_WIN]) whenever call/audio/chat/banking tabs exist or new_window=true; "
-                            "minimized [AGENT_WIN] windows auto-restore cleanly on screenshot; viewport/device emulation is blocked on non-[AGENT_WIN] tabs unless force=true; "
-                            "sensitive/calling/active tabs are protected unless force=true (only after user confirms). Supports ms= on wait and eval/activate/screenshot/dialog in batch.",
-          {"action": {"type": "string", "enum": _AB_ACTIONS_CORE + ["downloads", "done"]},
-           **_AB_COMMON_PROPS,
-           "new_window": {"type": "boolean", "default": False,
-                          "description": "open: create/use a dedicated background Chrome window separate from user/call windows"},
-           "force": _FORCE},
-          ["action"]),
-    _tool("macro", "Record & replay a task without the model: start (name) records every successful input action "
-                   "(desktop UIA + app_browser/chrome_browser; not observe/screenshots); stop saves to ~/.gemini/macros "
-                   "(params={key: literal} turns typed text/selector/files/url into {{key}}; password fields become "
-                   "{{password}}); play (name, params) runs it again; dry_run checks only; stops at failing step "
-                   "(resume with from_step; to_step = stop after that step). export_python converts a saved macro to editable Python; list / show / delete (Recycle Bin).",
-          {"action": {"type": "string", "enum": ["start", "stop", "cancel", "list", "show", "play", "export_python", "delete"]},
-           "name": {"type": "string"}, "description": {"type": "string"},
-           "params": {"type": "object", "additionalProperties": {"type": "string"}},
-           "dry_run": {"type": "boolean"}, "confirm": {"type": "boolean", "description": "allow dangerous hotkeys"},
-           "force": _FORCE,
-           "from_step": {"type": "integer", "default": 1}, "to_step": {"type": "integer"}, "step_delay": {"type": "number", "default": 0.3}},
-          ["action"]),
+        "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
+        "inputSchema": _schema(
+            {"hwnd": _HWND, "ref": _REF, "start": {"type": "integer", "default": 0},
+             "max_chars": {"type": "integer", "default": 6000}}
+        ),
+    },
+    {
+        "name": "ui_tree",
+        "description": "Same numbered element list as observe (text only, more tuning knobs). "
+                       "Use query= to search by visible text, interactive_only=true for controls only, and offset=N to page.",
+        "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
+        "inputSchema": _schema(
+            {"hwnd": _HWND, "query": {"type": "string", "description": "Case-insensitive substring of element name"},
+             "control_type": {"type": "string", "description": "e.g. Button, Edit, Hyperlink, CheckBox (comma-separated allowed)"},
+             "scope": {"type": "string", "enum": ["window", "document"], "default": "window",
+                       "description": "'document' = only the browser page content"},
+             "max_depth": {"type": "integer", "default": 30}, "max_nodes": {"type": "integer", "default": 3000},
+             "max_lines": {"type": "integer", "default": 150},
+             "only_named": {"type": "boolean", "default": True},
+             "interactive_only": {"type": "boolean", "default": False},
+             "offset": {"type": "integer", "default": 0}}
+        ),
+    },
+    {
+        "name": "click_element",
+        "description": "PRIMARY way to click: ref=#N from observe, or find by name (accent-insensitive; exact "
+                       "name beats partial) / automation_id / control_type. Brings the window to the front and "
+                       "clicks the element's center (clicks=2/3 for double/triple click); on failure lists similar names. "
+                       "Pass invoke_only=true to trigger UIA Invoke/Toggle/SelectionItem/ExpandCollapse in the background without stealing focus. Pass capture_after=true to return a fresh screenshot.",
+        "annotations": {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": False, "openWorldHint": True},
+        "inputSchema": _schema(
+            {"ref": _REF, "name": {"type": "string"}, "automation_id": {"type": "string"},
+             "control_type": {"type": "string", "description": "e.g. Button, Edit, MenuItem"}, "hwnd": _HWND,
+             "index": {"type": "integer", "default": 0},
+             "button": {"type": "string", "enum": ["left", "right", "middle"], "default": "left"},
+             "double": {"type": "boolean", "default": False},
+             "clicks": {"type": "integer", "default": 1, "description": "1, 2 (double) or 3 (triple click)"},
+             "invoke_only": {"type": "boolean", "default": False,
+                             "description": "Trigger UIA pattern (Invoke/Toggle/Select/Expand) without stealing foreground focus"},
+             "force": _FORCE, **_CAPTURE_AFTER_PROPS}
+        ),
+    },
+    {
+        "name": "capture_window",
+        "description": "Screenshot of one window (works even if covered) with a shot_id for click_screen (tracks live HWND bounds post-focus). "
+                       "Pass shot_id + region=[x1,y1,x2,y2], ref=#N, or preset='default' (from ui_regions.json) to crop 1:1 zoomed detail, "
+                       "include_som=true for [#N] badges (auto-adds 3-tier coordinate grid when 0 UIA elements exist), include_grid=true for a labeled pixel ruler, "
+                       "or ocr=true / ocr_region=[x1,y1,x2,y2] to return fast local Windows.Media.Ocr text + (x,y) coords directly in TextContent.",
+        "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
+        "inputSchema": _schema(
+            {"hwnd": _INT, "path": {"type": "string"}, "max_dim": _MAXDIM,
+             "region": {"type": "array", "items": {"type": "integer"}, "description": "Crop 1:1 zoomed [x1,y1,x2,y2]"},
+             "shot_id": _SHOT, "include_som": {"type": "boolean", "default": False},
+             "ref": _REF, "preset": {"type": "string", "description": "Named crop preset in ui_regions.json (e.g. 'default', 'chat_pane')"},
+             **_GRID_PROPS, **_OCR_PROPS},
+            ["hwnd"],
+        ),
+    },
+    {
+        "name": "take_screenshot",
+        "description": "Screenshot of the whole virtual desktop (or 1:1 zoom crop with shot_id + region=[x1,y1,x2,y2]). Pass include_grid=true for a labeled pixel coordinate grid or ocr=true / ocr_region=[...] for local OCR text + coords. Prefer capture_window.",
+        "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
+        "inputSchema": _schema(
+            {"path": {"type": "string"}, "max_dim": _MAXDIM,
+             "region": {"type": "array", "items": {"type": "integer"}, "description": "Crop 1:1 zoomed [x1,y1,x2,y2]"},
+             "shot_id": _SHOT, **_GRID_PROPS, **_OCR_PROPS}
+        ),
+    },
+    {
+        "name": "desktop_batch",
+        "description": "Run 1..25 known desktop/game steps (click, click_element, click_ocr, wait_ocr, set_value, type, hotkey, key_event, drag, scroll, wait, capture) "
+                       "in ONE call (pass `steps` or alias `actions`), stopping on the first error and enforcing all ESC/privacy/admin guards on every step. "
+                       "Pass ref_size=[w,h] (when shot_id is unset and hwnd is set) to auto-scale window-relative coords. "
+                       "Defaults to capture_after=true with include_grid=true; pass ocr_region=[x1,y1,x2,y2], ocr_query='...', or ocr_after=true to read menu/button text + (x,y) coords straight in TextContent without an extra read_file turn.",
+        "annotations": {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": False, "openWorldHint": True},
+        "inputSchema": _schema(
+            {"steps": {"type": "array", "items": _DESKTOP_BATCH_STEP, "description": "Ordered list of 1..25 steps to execute"},
+             "actions": {"type": "array", "items": _DESKTOP_BATCH_STEP, "description": "Alias for steps"},
+             "hwnd": _HWND_IN, "shot_id": _SHOT, "force": _FORCE,
+             "ref_size": {"type": "array", "items": _INT,
+                          "description": "Reference [width, height] for window-relative coordinates when shot_id is None and hwnd is set"},
+             "step_delay_ms": {"type": "integer", "default": 250, "description": "Pause in ms between consecutive steps (0..3000, default 250)"},
+             "capture_after": {"type": "boolean", "default": True, "description": "Capture the target window after the final step (default true)"},
+             "include_grid": {"type": "boolean", "default": True, "description": "Overlay labeled coordinate grid on the final capture (default true)"},
+             "grid_step": {"type": "integer", "default": 0, "description": "Grid spacing in px (0 = auto: 50/100px)"},
+             "ocr_after": {"type": "boolean", "default": False, "description": "Run fast local Windows.Media.Ocr on the final capture and return text + (x,y) coords in TextContent"},
+             "ocr_region": {"type": "array", "items": {"type": "integer"}, "description": "Run fast local OCR on [x1,y1,x2,y2] of the final capture and return text + (x,y) coords in TextContent"},
+             "ocr_query": {"type": "string", "description": "Filter final capture OCR output to matching text and return @(x,y) click coords"},
+             "max_dim": _MAXDIM}
+        ),
+    },
+    {
+        "name": "cdp_list_tabs",
+        "description": "List tabs (index, title, url) of a Chrome exposing DevTools on the debug port. "
+                       "The user's normal Chrome usually does NOT: then it errors instead of launching a new "
+                       "window unless auto_launch=true.",
+        "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
+        "inputSchema": _schema({"auto_launch": _AUTOLAUNCH}),
+    },
+    {
+        "name": "cdp_action",
+        "description": "DOM actions via Chrome DevTools Protocol, run in order: url, wait_selector, click_selector, "
+                       "fill_selector+fill_text, press_key, evaluate (JS), read_text, then console / network: the "
+                       "tab's console messages + page errors and its responses (status method type url; images, "
+                       "fonts, css skipped unless all_resources or log_filter), recorded from the first cdp_action "
+                       "on that tab - pass url in the same call to capture a page load. Only for a Chrome with the "
+                       "debug port open (see cdp_list_tabs).",
+        "annotations": {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": False, "openWorldHint": True},
+        "inputSchema": _schema(
+            {"url": {"type": "string"}, "tab_index": _INT, "activate": {"type": "boolean"},
+             "new_tab": {"type": "boolean"}, "wait_selector": {"type": "string"}, "timeout_ms": _INT,
+             "click_selector": {"type": "string"}, "fill_selector": {"type": "string"}, "fill_text": {"type": "string"},
+             "press_key": {"type": "string", "description": "Playwright key, e.g. Enter, Control+A"},
+             "evaluate": {"type": "string", "description": "JS expression/function evaluated in the page"},
+             "read_text": {"type": "boolean"}, "max_chars": {"type": "integer", "default": 4000},
+             "console": {"type": "boolean"}, "network": {"type": "boolean"}, "all_resources": {"type": "boolean"},
+             "log_filter": {"type": "string", "description": "substring, case-insensitive"},
+             "log_limit": {"type": "integer", "default": 40}, "clear_logs": {"type": "boolean"},
+             "auto_launch": _AUTOLAUNCH}
+        ),
+    },
+    {
+        "name": "app_browser",
+        "description": "The Antigravity app's OWN built-in browser (right-hand pane, its own profile, works without "
+                       "touching the desktop). Actions: open (url; new_tab), tabs (reports tab_id=...), activate, snapshot (numbered #N "
+                       "DOM tree across same-origin iframes/shadow roots), read, screenshot (som=true stamps [#N] "
+                       "badges; full_page=true; region=[x1,y1,x2,y2] zooms 1:1), click (ref | text | selector | x,y; clicks=2/3), "
+                       "hover, type (ref | selector, text - Vietnamese-safe & React-safe), select (<select> option), "
+                       "upload (files), press (key), scroll (dx/dy), wait (selector | text | network_idle=true | ms), "
+                       "back, forward, reload, close, eval (script/code), dialog (accept), logs (errors_only=true), "
+                       "viewport (viewport=[w,h] | device='mobile'|'desktop'|'reset'), batch (steps: allows snapshot, click, type, select, hover, press, scroll, wait, read, logs, screenshot, dialog, eval, activate). Prefer tab_id= over positional tab=N.",
+        "annotations": {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": False, "openWorldHint": True},
+        "inputSchema": _schema({"action": {"type": "string", "enum": _AB_ACTIONS_CORE}, **_AB_COMMON_PROPS}, ["action"]),
+    },
+    {
+        "name": "chrome_browser",
+        "description": "The USER'S OWN Chrome (logged-in accounts: Gmail, Zalo, tax, public services...) driven "
+                       "in background tabs by Agy Chrome Bridge without taking mouse/keyboard. Always try THIS "
+                       "before desktop UIA on the user's Chrome. 'tabs' flags [USER_HERE], [AGENT_WIN], [CALLING], "
+                       "[AUDIBLE], [PRIVATE_CHAT], [BANKING], [EMAIL] and reports tab_id=... (prefer tab_id= over positional tab=N). "
+                       "'open' isolates into a separate background Chrome window ([AGENT_WIN]) whenever call/audio/chat/banking tabs exist or new_window=true; "
+                       "minimized [AGENT_WIN] windows auto-restore cleanly on screenshot; viewport/device emulation is blocked on non-[AGENT_WIN] tabs unless force=true; "
+                       "sensitive/calling/active tabs are protected unless force=true (only after user confirms). Supports ms= on wait and eval/activate/screenshot/dialog in batch.",
+        "annotations": {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": False, "openWorldHint": True},
+        "inputSchema": _schema(
+            {"action": {"type": "string", "enum": _AB_ACTIONS_CORE + ["downloads", "done"]},
+             **_AB_COMMON_PROPS,
+             "new_window": {"type": "boolean", "default": False,
+                            "description": "open: create/use a dedicated background Chrome window separate from user/call windows"},
+             "force": _FORCE},
+            ["action"],
+        ),
+    },
+    {
+        "name": "macro",
+        "description": "Record & replay a task without the model: start (name) records every successful input action "
+                       "(desktop UIA + app_browser/chrome_browser; not observe/screenshots); stop saves to ~/.gemini/macros "
+                       "(params={key: literal} turns typed text/selector/files/url into {{key}}; password fields become "
+                       "{{password}}); play (name, params) runs it again; dry_run checks only; stops at failing step "
+                       "(resume with from_step; to_step = stop after that step). export_python converts a saved macro to editable Python; list / show / delete (Recycle Bin).",
+        "annotations": {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": False, "openWorldHint": True},
+        "inputSchema": _schema(
+            {"action": {"type": "string", "enum": ["start", "stop", "cancel", "list", "show", "play", "export_python", "delete"]},
+             "name": {"type": "string"}, "description": {"type": "string"},
+             "params": {"type": "object", "additionalProperties": {"type": "string"}},
+             "dry_run": {"type": "boolean"}, "confirm": {"type": "boolean", "description": "allow dangerous hotkeys"},
+             "force": _FORCE,
+             "from_step": {"type": "integer", "default": 1}, "to_step": {"type": "integer"}, "step_delay": {"type": "number", "default": 0.3}},
+            ["action"],
+        ),
+    },
 ]
+
+_TOOL_NAMES = {t["name"] for t in TOOLS}
 
 SERVER_INSTRUCTIONS = """agy-computer-use: observe -> act -> verify, one step at a time.
 1. Target: launch_app(name) opens an app and returns its hwnd; list_windows(query=...) finds open ones (look for [CALLING]/[PRIVATE_CHAT]/[BANKING]/[ADMIN]/[USER_ACTIVE] tags); focus_window(hwnd=..., state=..., rect=...) focuses or resizes; browser_get_active_tab for Chrome/Edge; get_foreground_window shows user_busy. start_overlay(hwnd=...) before multi-step sessions, stop_overlay at the end.
@@ -5911,6 +6119,11 @@ def desktop_batch(steps: list, hwnd: int | None = None, shot_id: str | None = No
 
 def handle_tool_call(name: str, args: dict) -> dict:
     args = args or {}
+    if not _IS_WINDOWS:
+        if name not in _TOOL_NAMES:
+            return {"isError": True, "content": [{"type": "text", "text": f"Unknown tool: {name}"}]}
+        if name != "wait":
+            return {"isError": True, "content": [{"type": "text", "text": f"RuntimeError: Tool '{name}' requires Windows (Win32 API is unavailable on {sys.platform})."}]}
     try:
         _guard(name, args)
         watch = name in CHANGE_REPORT_TOOLS or (name == "type_text" and args.get("enter"))
@@ -6017,7 +6230,8 @@ def _handle_message(msg: dict) -> None:
 
 
 def _shutdown() -> None:
-    _release_held_keys()
+    if _IS_WINDOWS:
+        _release_held_keys()
     if OVERLAY_PROC is not None:  # only our own overlay: another session's overlay is not ours to close
         try:
             stop_overlay()
