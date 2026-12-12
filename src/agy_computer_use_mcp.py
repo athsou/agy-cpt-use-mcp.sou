@@ -29,6 +29,7 @@ Environment variables:
   AGY_CU_CHROME_PROFILE user-data-dir used when auto-launching Chrome
   AGY_CU_LOG            action log path (default %TEMP%\\agy_computer_use.log)
 """
+from __future__ import annotations
 
 import atexit
 import base64
@@ -157,6 +158,7 @@ else:
     u32 = None
     gdi32 = None
     k32 = None
+    INPUT = None
 
 _SELF_INPUT_SPAN = {"t0": 0, "t1": 0, "valid": False}
 
