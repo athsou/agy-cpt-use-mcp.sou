@@ -9,7 +9,7 @@
 </p>
 
 <p>
-  <img src="https://img.shields.io/badge/version-v6.5.0-00E5FF?style=for-the-badge&labelColor=0D1422" alt="Version v6.5.0" />
+  <img src="https://img.shields.io/badge/version-v6.5.1-00E5FF?style=for-the-badge&labelColor=0D1422" alt="Version v6.5.1" />
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-0078D6?style=for-the-badge&labelColor=0D1422" alt="Windows 10/11" />
   <img src="https://img.shields.io/badge/python-3.10%2B-3776AB?style=for-the-badge&labelColor=0D1422" alt="Python 3.10+" />
   <img src="https://img.shields.io/badge/MCP%20Tools-32-10B981?style=for-the-badge&labelColor=0D1422" alt="32 MCP Tools" />
@@ -46,10 +46,15 @@
 
 ---
 
-## What's New in `v6.5.0` (`Agy Chrome Bridge v1.2.0`)
+## What's New in `v6.5.1` (`Agy Chrome Bridge v1.2.0`)
 
-Upgrades shipped in `v6.5.0`:
-- **Multi-Profile `Agy Chrome Bridge v1.2.0` Pool (`_CB_POOL`):** Connects concurrently to every live Chrome/Edge profile running the native host (`[P1]` / `[P2]` labels in `tabs`), automatically routes `tab_id` / `windowId` actions (`eval`, `logs`, `upload`, `dialog`, `downloads`, `done`) to the exact owning browser profile, tracks `by_pid` ownership cleanly, and identifies real browser binaries past wrapper `cmd.exe` launchers.
+Upgrades shipped in **`v6.5.1`**:
+- **Full 4-Flag MCP Tool Annotations (`32/32` Tools):** Every tool in `TOOLS` now declares explicit top-level `"description"` plus literal boolean `readOnlyHint`, `destructiveHint`, `idempotentHint`, and `openWorldHint` annotations matching handler behavior (OpenAI/Claude MCP directory & static audit compliant).
+- **`100%` Tool Test Coverage & Non-Windows Sandbox Safety:** Expanded unit & MCP stdio suites (`25/25` full checks, `12/12` `--ci`, `14/14 OK` upgrade tests) to cover all **32/32** tools, guarded Win32/`wintypes` imports for clean non-Windows `initialize`/`tools/list` startup, and added PEP 508 `; sys_platform == "win32"` dependency markers (verified on Python `3.12` & `3.14`).
+- **M8ven Verified Publisher · Live Monitored:** Connected automatic commit-level trust verification alongside Glama and the Official MCP Registry (`io.github.athsou/agy-cpt-use-mcp`).
+
+Carried forward from `v6.5.0` (`Agy Chrome Bridge v1.2.0`):
+- **Multi-Profile Chrome Bridge Pool (`_CB_POOL`):** Connects concurrently to every live Chrome/Edge profile running the native host (`[P1]` / `[P2]` labels in `tabs`), automatically routes `tab_id` / `windowId` actions (`eval`, `logs`, `upload`, `dialog`, `downloads`, `done`) to the exact owning browser profile, tracks `by_pid` ownership cleanly, and identifies real browser binaries past wrapper `cmd.exe` launchers.
 - **Tab-Freeze Isolation & Timeout Guards:** Adds a `+6.0s` Python socket buffer above `timeoutMs` plus `4s` `chrome.debugger.attach` and `2s` `syncAttachedFromTargets` timeouts in `background.js` so one frozen page never resets the bridge socket.
 - **Material Shadow DOM / `<slot>` Non-Occlusion:** Upgrades `__agyOccludedBy` (`__agyComposedContains` & `__agySameControlHost`) so slotted Web Components (`<md-icon-button>` + `<md-icon>`) click without false occlusion blocks while real modal overlays stay blocked.
 - **Safer `launch_app` & Ergonomics:** Uses native Win32 `CommandLineToArgvW` + `shell=False` in `launch_app` (supports `--profile-directory="Profile 10"` and `&` in URLs cleanly without `cmd.exe`), adds `keys` alias for `hotkey`, and keeps all `v6.4.0` speedups (`19.1x` `batch`, `10.8x` SoM, `3.3–7.3x` `save_png_fast`, `3.3–11.8x` cold WinRT OCR, `2.8–3.1x` instant `.sou` overlay).
@@ -89,7 +94,7 @@ Most computer-use agents break down in real Windows workflows for six concrete r
 
 ```mermaid
 flowchart TB
-    Client["MCP Client (Claude Desktop / Cursor / Windsurf / Antigravity)"] <-->|"Stdio JSON-RPC 2.0"| Server["agy_computer_use_mcp.py (v6.5.0 - 32 Tools)"]
+    Client["MCP Client (Claude Desktop / Cursor / Windsurf / Antigravity)"] <-->|"Stdio JSON-RPC 2.0"| Server["agy_computer_use_mcp.py (v6.5.1 - 32 Tools)"]
 
     Server --> Desktop["Win32 & UIA Engine (cu_helpers.py + agy_screen_overlay.py)"]
     Server --> Vision["Vision & WinRT OCR (Windows.Media.Ocr + SoM + 3-Tier Grid)"]
@@ -346,10 +351,10 @@ python tests/test_computer_use.py
 
 ## MCP Registry, Trust Index & Online Inspector
 
-You can inspect all **32 tool schemas**, review independent static security findings, and explore this server online before installing locally:
+You can inspect all **32 tool schemas** (each declaring explicit `readOnlyHint`, `destructiveHint`, `idempotentHint`, and `openWorldHint` annotations with **100% (`32/32`)** test coverage), review independent static security findings, and explore this server online before installing locally:
 
 - **Glama Directory & Quality Score:** [glama.ai/mcp/servers/athsou/agy-cpt-use-mcp.sou](https://glama.ai/mcp/servers/athsou/agy-cpt-use-mcp.sou) — test tools directly via [MCP Inspector](https://glama.ai/mcp/inspector).
-- **M8ven Trust Index:** [![M8ven Score](https://m8ven.ai/badge/mcp/athsou-agy-cpt-use-mcp-sou-26sf64?v=c084c36bd4a72c6f9af10ca353f5e499)](https://m8ven.ai/mcp/athsou-agy-cpt-use-mcp-sou-26sf64?s=readme) — independent security audit & trust verification report.
+- **M8ven Trust Index (Verified Publisher · Live Monitored):** [![M8ven Score](https://m8ven.ai/badge/mcp/athsou-agy-cpt-use-mcp-sou-26sf64?v=c084c36bd4a72c6f9af10ca353f5e499)](https://m8ven.ai/mcp/athsou-agy-cpt-use-mcp-sou-26sf64?s=readme) — independent security audit & trust verification report re-checked on every push.
 - **Official MCP Registry ID:** `io.github.athsou/agy-cpt-use-mcp` ([`server.json`](server.json) + signed `.mcpb` bundle in [GitHub Releases](https://github.com/athsou/agy-cpt-use-mcp.sou/releases/latest)).
 
 <p align="center">

@@ -2,6 +2,21 @@
 
 All notable changes to `agy-cpt-use-mcp.sou` are documented in this file.
 
+## [6.5.1] — 2026-12-12
+
+### Added & Improved
+- **Explicit 4-Flag MCP Tool Annotations & Top-Level Descriptions (`32/32` Tools in `src/agy_computer_use_mcp.py`):**
+  - Replaced helper-generated `TOOLS` entries with explicit dict declarations containing `"name"`, top-level `"description"`, and all four literal boolean hints (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`), satisfying OpenAI/Claude MCP directory requirements and ensuring static scanners capture each tool's true description cleanly.
+- **Non-Windows / Linux Sandbox-Safe Startup (`src/agy_computer_use_mcp.py`, `src/cu_helpers.py`, `requirements.txt`, `pyproject.toml`):**
+  - Added `from __future__ import annotations` (fixing eager type-annotation evaluation on Python `3.10–3.13`) and guarded `wintypes`, top-level Win32 `user32`/`gdi32`/`k32` setup (`INPUT`, `_SHFILEOPSTRUCTW`), and `_shutdown()` under `_IS_WINDOWS`.
+  - `initialize`, `ping`, `tools/list`, and `wait` now run cleanly in non-Windows sandboxes while Windows-only `tools/call` requests return an explicit `isError` message (`Tool '...' requires Windows`).
+  - Added PEP 508 `; sys_platform == "win32"` markers to `uiautomation` and `pywin32` in `requirements.txt` and `pyproject.toml`.
+- **`100%` Tool Test Coverage & Expanded CI Verification (`tests/test_computer_use_upgrades.py`, `tests/test_computer_use.py`):**
+  - Added AST + runtime checks enforcing all 4 literal boolean hints on all 32 tools, mocked dispatch tests covering the remaining 12 tools (bringing test coverage to **`32/32` tools = `100%`**), and an isolated Linux-sandbox subprocess test (verified on Python `3.12` & `3.14`).
+  - Added live stdio `tools/list` 4-hint validation in `tests/test_computer_use.py` (**25/25** full Windows checks, **12/12** `--ci`, and **14/14 OK** in `tests/test_computer_use_upgrades.py`).
+- **M8ven Verified Publisher & Live Monitored Proof (`README.md`, `README.vi.md`):**
+  - Connected repository publisher claim verification and automated Live Monitored re-scans on every push to `main`.
+
 ## [6.5.0] — 2026-12-10
 
 ### Added & Improved

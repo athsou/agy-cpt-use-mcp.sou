@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Antigravity Native Computer & Browser Automation MCP Server (v6.5.0).
+Antigravity Native Computer & Browser Automation MCP Server (v6.5.1).
 Standalone MCP server (stdio, JSON-RPC 2.0), Windows only.
 
 Architecture:
@@ -64,7 +64,7 @@ if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 import cu_helpers
 
-SERVER_VERSION = "6.5.0"
+SERVER_VERSION = "6.5.1"
 _SELF_ELEVATED = cu_helpers.is_current_process_elevated() if _IS_WINDOWS else False
 _SESSION_GRANT = {"hwnd_root": 0, "allow_while_calling": False}
 

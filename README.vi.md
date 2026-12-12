@@ -9,7 +9,7 @@
 </p>
 
 <p>
-  <img src="https://img.shields.io/badge/version-v6.5.0-00E5FF?style=for-the-badge&labelColor=0D1422" alt="Version v6.5.0" />
+  <img src="https://img.shields.io/badge/version-v6.5.1-00E5FF?style=for-the-badge&labelColor=0D1422" alt="Version v6.5.1" />
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-0078D6?style=for-the-badge&labelColor=0D1422" alt="Windows 10/11" />
   <img src="https://img.shields.io/badge/python-3.10%2B-3776AB?style=for-the-badge&labelColor=0D1422" alt="Python 3.10+" />
   <img src="https://img.shields.io/badge/MCP%20Tools-32-10B981?style=for-the-badge&labelColor=0D1422" alt="32 MCP Tools" />
@@ -46,9 +46,14 @@
 
 ---
 
-## Điểm mới nổi bật trong bản `v6.5.0` (`Agy Chrome Bridge v1.2.0`)
+## Điểm mới nổi bật trong bản `v6.5.1` (`Agy Chrome Bridge v1.2.0`)
 
-Các nâng cấp mới trong `v6.5.0`:
+Các nâng cấp mới trong **`v6.5.1`**:
+- **Đủ 4 MCP Tool Annotations (`32/32` Tool):** Toàn bộ `TOOLS` đều khai báo tường minh `"description"` cấp tool kèm cả 4 cờ boolean `readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint` khớp hành vi thực tế (đạt chuẩn kiểm duyệt OpenAI/Claude MCP directory và bộ quét tĩnh).
+- **Phủ test `100%` tool (`32/32`) & Khởi chạy an toàn trên sandbox non-Windows:** Mở rộng unit test + MCP stdio (`25/25` kiểm tra đầy đủ, `12/12` `--ci`, `14/14 OK` upgrade test) phủ toàn bộ **32/32** tool; guard `wintypes`/Win32 khi khởi tạo để chạy sạch `initialize`/`tools/list` trên Linux/macOS, đồng thời gắn marker PEP 508 `; sys_platform == "win32"` (đã kiểm chứng trên cả Python `3.12` & `3.14`).
+- **M8ven Verified Publisher · Live Monitored:** Xác minh quyền chủ sở hữu và bật quét lại tự động theo từng commit song song với Glama và Official MCP Registry (`io.github.athsou/agy-cpt-use-mcp`).
+
+Kế thừa trọn vẹn từ `v6.5.0` (`Agy Chrome Bridge v1.2.0`):
 - **Đa profile `Agy Chrome Bridge v1.2.0` (`_CB_POOL`):** Kết nối song song mọi profile Chrome/Edge đang bật native host (gắn nhãn `[P1]` / `[P2]` trong `tabs`), tự định tuyến đúng profile cho mọi lệnh `tab_id` / `windowId` (`eval`, `logs`, `upload`, `dialog`, `downloads`, `done`), tách riêng `chrome_own_tabs.json` theo PID và truy ngược qua `cmd.exe` để nhận đúng tiến trình trình duyệt gốc.
 - **Cô lập lỗi treo tab & bảo vệ timeout:** Cộng thêm `+6.0s` cho socket timeout phía Python và bọc `chrome.debugger.attach` (`4s`) + `syncAttachedFromTargets` (`2s`) trong `background.js`, tránh tình trạng 1 tab đứng hình kéo sập cả cầu nối.
 - **Không chặn nhầm Shadow DOM / `<slot>` Material:** Nâng cấp `__agyOccludedBy` (`__agyComposedContains` & `__agySameControlHost`) giúp click mượt các nút Web Component lồng Shadow DOM (`<md-icon-button>` + `<md-icon>`), vẫn giữ nguyên khóa khi có modal che thật.
@@ -89,7 +94,7 @@ Hầu hết các trình điều khiển máy tính (Computer Use) bằng AI khi 
 
 ```mermaid
 flowchart TB
-    Client["MCP Client (Claude Desktop / Cursor / Windsurf / Antigravity)"] <-->|"Stdio JSON-RPC 2.0"| Server["agy_computer_use_mcp.py (v6.5.0 - 32 Tools)"]
+    Client["MCP Client (Claude Desktop / Cursor / Windsurf / Antigravity)"] <-->|"Stdio JSON-RPC 2.0"| Server["agy_computer_use_mcp.py (v6.5.1 - 32 Tools)"]
 
     Server --> Desktop["Nhân Win32 & UIA (cu_helpers.py + agy_screen_overlay.py)"]
     Server --> Vision["Thị giác & WinRT OCR (Windows.Media.Ocr + SoM + Lưới 3 tầng)"]
@@ -346,10 +351,10 @@ python tests/test_computer_use.py
 
 ## MCP Registry, Chỉ số tin cậy & Kiểm thử trực tuyến
 
-Bạn có thể xem trước toàn bộ lược đồ **32 MCP tool**, báo cáo kiểm toán bảo mật độc lập và thử nghiệm trực tuyến trước khi cài trên máy:
+Bạn có thể xem trước toàn bộ lược đồ **32 MCP tool** (đầy đủ 4 cờ `annotations` chuẩn `readOnlyHint`/`destructiveHint`/`idempotentHint`/`openWorldHint` cùng **100% (`32/32`)** tool test coverage), báo cáo kiểm toán bảo mật độc lập và thử nghiệm trực tuyến trước khi cài trên máy:
 
 - **Trang danh bạ Glama:** [glama.ai/mcp/servers/athsou/agy-cpt-use-mcp.sou](https://glama.ai/mcp/servers/athsou/agy-cpt-use-mcp.sou) — hỗ trợ thử trực tuyến qua [MCP Inspector](https://glama.ai/mcp/inspector).
-- **M8ven Trust Index:** [![M8ven Score](https://m8ven.ai/badge/mcp/athsou-agy-cpt-use-mcp-sou-26sf64?v=c084c36bd4a72c6f9af10ca353f5e499)](https://m8ven.ai/mcp/athsou-agy-cpt-use-mcp-sou-26sf64?s=readme) — huy hiệu kiểm định bảo mật & mức độ tin cậy theo từng commit.
+- **M8ven Trust Index (Verified Publisher · Live Monitored):** [![M8ven Score](https://m8ven.ai/badge/mcp/athsou-agy-cpt-use-mcp-sou-26sf64?v=c084c36bd4a72c6f9af10ca353f5e499)](https://m8ven.ai/mcp/athsou-agy-cpt-use-mcp-sou-26sf64?s=readme) — huy hiệu kiểm định bảo mật & mức độ tin cậy tự động quét theo từng commit.
 - **Official MCP Registry ID:** `io.github.athsou/agy-cpt-use-mcp` ([`server.json`](server.json) kèm gói `.mcpb` đã kiểm băm trên [GitHub Releases](https://github.com/athsou/agy-cpt-use-mcp.sou/releases/latest)).
 
 <p align="center">

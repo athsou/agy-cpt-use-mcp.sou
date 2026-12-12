@@ -8,12 +8,12 @@
     "source": "github"
   },
   "websiteUrl": "https://sou.io.vn",
-  "version": "6.5.0",
+  "version": "6.5.1",
   "packages": [
     {
       "registryType": "mcpb",
-      "identifier": "https://github.com/athsou/agy-cpt-use-mcp.sou/releases/download/v6.5.0/agy-cpt-use-mcp.mcpb",
-      "fileSha256": "105cffac8f2834a57971742294b288e3a4a5b7cf37ebcc194c4b357ad288aeac",
+      "identifier": "https://github.com/athsou/agy-cpt-use-mcp.sou/releases/download/v6.5.1/agy-cpt-use-mcp.mcpb",
+      "fileSha256": "18dd4cf6121d6e58c185057d8b2ac8e5dfd7bcbf54344dc2c28cf14042611bd0",
       "transport": {
         "type": "stdio"
       }

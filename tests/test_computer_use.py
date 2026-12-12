@@ -113,13 +113,13 @@ def run_static_and_mcp_stdio(tmp: Path, ci_mode: bool = False):
             if type(ann.get(hk)) is not bool:
                 ann_errs.append(f"{t.get('name')}:{hk}={ann.get(hk)!r}")
     check(
-        "MCP stdio initialize, tools/list (32 tools v6.5.0) & tools/call (get_foreground_window)",
+        "MCP stdio initialize, tools/list (32 tools v6.5.1) & tools/call (get_foreground_window)",
         (proc.returncode, init_res.get("serverInfo", {}).get("version"), len(tools), schema_errs,
          bool(not call_res.get("isError") and '"hwnd"' in call_txt)),
-        lambda r: r == (0, "6.5.0", 32, [], True),
+        lambda r: r == (0, "6.5.1", 32, [], True),
     )
     check(
-        "MCP stdio tools/list (32 tools v6.5.0) annotations have all 4 literal booleans",
+        "MCP stdio tools/list (32 tools v6.5.1) annotations have all 4 literal booleans",
         (len(tools), ann_errs),
         lambda r: r == (32, []),
     )
