@@ -1,6 +1,6 @@
 # Launch & Promotion Kit — `agy-cpt-use-mcp.sou`
 
-Ready-to-publish promotional copy, GitHub metadata, and technical storytelling assets across Vietnamese and global developer communities. Every technical claim below matches the actual `v6.5.1` codebase.
+Ready-to-publish promotional copy, GitHub metadata, and technical storytelling assets across Vietnamese and global developer communities. Every technical claim below matches the actual `v6.6.0` codebase.
 
 ---
 
@@ -43,7 +43,7 @@ Recording 2–3 short 10-second GIFs and dropping them under `assets/` dramatica
 > **Tip:** Attach a short demo video/GIF or screenshot of `assets/banner.svg` + Chrome Bridge running in a background window.
 
 ```markdown
-Mình vừa open-source bộ MCP Server điều khiển máy tính Windows & Chrome "chạy thực chiến" mà mình tự build và mài giũa suốt thời gian qua: **agy-cpt-use-mcp.sou (v6.5.1)** — MIT License, đã lên Official MCP Registry (`io.github.athsou/agy-cpt-use-mcp`), M8ven Verified Publisher, đầy đủ 4 MCP Tool Annotations cho cả 32 tool và phủ test 32/32 tool (100%) — dùng được luôn cho **Claude Desktop, Cursor, Windsurf, Antigravity** hay bất kỳ MCP client chuẩn stdio nào.
+Mình vừa open-source bộ MCP Server điều khiển máy tính Windows & Chrome "chạy thực chiến" mà mình tự build và mài giũa suốt thời gian qua: **agy-cpt-use-mcp.sou (v6.6.0)** — MIT License, đã lên Official MCP Registry (`io.github.athsou/agy-cpt-use-mcp`), M8ven Verified Publisher (**0 cảnh báo chất lượng**), đầy đủ 4 MCP Tool Annotations cho cả 32 tool, phủ test 32/32 tool (100%) và trải qua 40+ vòng gia cố bảo mật fail-closed — dùng được luôn cho **Claude Desktop, Cursor, Windsurf, Antigravity** hay bất kỳ MCP client chuẩn stdio nào.
 
 Trước đây dùng mấy tool Computer Use thuần chụp ảnh mình rất ức chế vì 6 bệnh kinh điển:
 ❌ Đang họp Meet/Zalo/nhắn tin mà AI tự nhảy vào cướp chuột, click đè lên màn hình
@@ -96,7 +96,7 @@ Anh em dev kéo về cắm thử vào Claude Desktop / Cursor / Antigravity xem 
 
 Khi mới dùng thử các agent điều khiển máy tính (Computer Use), phần lớn mọi người đều trải qua một cảm giác giống nhau: demo nhìn rất ngầu, nhưng bật lên chạy công việc hằng ngày trên Windows thì vướng đủ thứ: AI nhảy đè lên cuộc gọi Google Meet, mở Chrome lên lại bắt đăng nhập lại từ đầu, gõ tiếng Việt qua UniKey thì dính chữ, còn màn hình laptop scale 150% thì click hụt liên tục.
 
-Thay vì viết một wrapper mỏng quanh `pyautogui`, mình thiết kế **agy-cpt-use-mcp.sou** (`v6.5.1`, `Chrome Bridge v1.2.0` đa profile, 32 MCP tools đủ 4 annotation boolean chuẩn OpenAI/Claude directory, phủ test 32/32 tool và hỗ trợ sandbox kiểm thử non-Windows) từ gốc rễ kiến trúc Windows Win32 + Browser MV3 để giải quyết đúng các nút thắt đó. Dưới đây là 5 bài toán kỹ thuật cốt lõi trong repo:
+Thay vì viết một wrapper mỏng quanh `pyautogui`, mình thiết kế **agy-cpt-use-mcp.sou** (`v6.6.0`, `Chrome Bridge v1.2.0` đa profile song song `<pid>:<tabId>`, 32 MCP tools đủ 4 annotation boolean chuẩn OpenAI/Claude directory, 40+ vòng gia cố fail-closed & che URL/secret theo cấu trúc, phủ test 32/32 tool và hỗ trợ sandbox kiểm thử non-Windows) từ gốc rễ kiến trúc Windows Win32 + Browser MV3 để giải quyết đúng các nút thắt đó. Dưới đây là 5 bài toán kỹ thuật cốt lõi trong repo:
 
 ### 1. Giảm chi phí đọc UI Desktop bằng `IUIAutomation CacheRequest`
 Các thư viện UIA thông thường truy vấn từng thuộc tính (`Name`, `ControlType`, `BoundingRectangle`, `AutomationId`...) qua nhiều lần gọi COM/IPC cho mỗi phần tử. Trong `src/cu_helpers.py`, hàm `walk_ui_cached` dùng `CreateCacheRequest()` để gom toàn bộ thuộc tính vào một lần IPC duy nhất, kết hợp `TreeScope_Subtree` và `RawView` có kiểm soát, giúp danh sách `#ref` cho `observe()` phản hồi nhanh kể cả với cửa sổ nhiều control hoặc Electron/Chromium đã đánh thức accessibility qua `WM_GETOBJECT`.
@@ -144,7 +144,7 @@ Most computer-use MCP servers on Windows fall apart the moment you try using the
 - `125%`/`150%` Windows DPI scaling causes `PrintWindow` black padding and coordinate drift.
 - Canvas/game UIs with 0 UIA controls force dozens of slow screenshot round-trips.
 
-So I packaged and open-sourced **`agy-cpt-use-mcp.sou`** (`v6.5.1`, MIT, published on the Official MCP Registry + M8ven Verified Publisher) — a standalone pure-stdio JSON-RPC 2.0 MCP server in Python (**32 tools** with full 4-flag MCP annotations & 100% test coverage: 31 universal for Claude Desktop / Cursor / Windsurf / any MCP host, plus `app_browser` for Antigravity IDE).
+So I packaged and open-sourced **`agy-cpt-use-mcp.sou`** (`v6.6.0`, MIT, published on the Official MCP Registry + M8ven Verified Publisher with 0 quality warnings) — a standalone pure-stdio JSON-RPC 2.0 MCP server in Python (**32 tools** with full 4-flag MCP annotations, 40+ phases of adversarial fail-closed hardening & 100% test coverage: 31 universal for Claude Desktop / Cursor / Windsurf / any MCP host, plus `app_browser` for Antigravity IDE).
 
 Repo: **https://github.com/athsou/agy-cpt-use-mcp.sou**
 
@@ -172,7 +172,7 @@ Would love feedback from anyone building Windows agents or MCP clients!
 Most "Computer Use" agents break on a real Windows desktop.
 They click over your calls, lose your Chrome logins, mangle IME typing, and drift on 125%/150% DPI screens.
 
-Today I'm open-sourcing **agy-cpt-use-mcp.sou** (`v6.5.1`, MIT) — a 32-tool native Windows & Multi-Profile Logged-In Chrome MCP Server (full 4-flag MCP annotations, 100% tool test coverage, Official MCP Registry & M8ven Verified Publisher). 🧵👇
+Today I'm open-sourcing **agy-cpt-use-mcp.sou** (`v6.6.0`, MIT) — a 32-tool native Windows & Parallel Multi-Profile Logged-In Chrome MCP Server (40+ phases of fail-closed security hardening, full 4-flag MCP annotations, 100% tool test coverage, Official MCP Registry & M8ven Verified Publisher with 0 warnings). 🧵👇
 
 🔗 https://github.com/athsou/agy-cpt-use-mcp.sou
 
@@ -236,7 +236,7 @@ Happy to answer questions about Windows UIA CacheRequest, WinRT OCR over PowerSh
 ### LinkedIn Post
 
 ```markdown
-Excited to open-source **agy-cpt-use-mcp.sou (v6.5.1)** — a native Windows Desktop & Multi-Profile Logged-In Chrome MCP Server built for real-world daily workflows (MIT License, Official MCP Registry `io.github.athsou/agy-cpt-use-mcp`, M8ven Verified Publisher).
+Excited to open-source **agy-cpt-use-mcp.sou (v6.6.0)** — a native Windows Desktop & Parallel Multi-Profile Logged-In Chrome MCP Server built for real-world daily workflows (MIT License, Official MCP Registry `io.github.athsou/agy-cpt-use-mcp`, M8ven Verified Publisher with 0 quality warnings).
 
 Most desktop AI automation demos fall apart on a real machine: they interrupt active video calls, lose browser logins, drift on scaled monitors, or burn LLM loops on repetitive UI steps.
 
@@ -250,4 +250,86 @@ Explore the codebase, architecture diagram, and 60-second setup guide on GitHub:
 https://github.com/athsou/agy-cpt-use-mcp.sou
 
 #OpenSource #MCP #AI #Automation #WindowsDev #Python
+```
+
+---
+
+## 7. Fresh `v6.6.0` Release & Hardening Spotlight Posts (Ready to Publish)
+
+### 7.1 Vietnamese — Bài kỹ thuật / Cập nhật `v6.6.0` (Viblo / GitHub Discussions / Dev Community)
+
+```markdown
+# `agy-cpt-use-mcp.sou v6.6.0`: Chuyện gì xảy ra khi đem một Computer-Use MCP Server trên Windows đi kiểm thử đối kháng hơn 40 vòng?
+
+> Mã nguồn mở (MIT): https://github.com/athsou/agy-cpt-use-mcp.sou
+> Official MCP Registry: `io.github.athsou/agy-cpt-use-mcp` · M8ven Verified Publisher (0 cảnh báo chất lượng)
+
+Làm một bản demo AI bấm chuột trên Windows mất vài tiếng. Nhưng để chạy ổn định trên **máy tính cá nhân làm việc hằng ngày** — mở song song nhiều profile Chrome đang đăng nhập, vừa họp vừa code, tuyệt đối không rò rỉ token/URL ngân hàng vào log lỗi, và không bao giờ bấm trùng nút khi socket bị ngắt — lại là một bài toán hoàn toàn khác.
+
+Bản **`v6.6.0`** vừa phát hành là đợt nâng cấp sâu nhất về **bảo mật fail-closed, đa profile song song và độ tin cậy** từ trước đến nay (+6.400 dòng test đối kháng mới, tổng **26/26** bài kiểm thử đầy đủ + **14/14** unit test nâng cấp trên Python 3.12 & 3.14):
+
+1. **Đa profile Chrome Bridge song song & định danh `<pid>:<tabId>`:**
+   - Khi mở cùng lúc nhiều profile Chrome/Edge (`[P1]`, `[P2]`), `chrome_browser(action="tabs")` và `downloads` nay quét song song qua `concurrent.futures`, tránh nghẽn nối tiếp.
+   - Nếu hai profile vô tình trùng số `tabId` của Chrome, bạn truyền thẳng `tab_id="<pid>:<tabId>"` để định tuyến chính xác từng profile.
+   - Bổ sung ranh giới ghi `_CbPreWriteError`: nếu socket đứt **sau khi đã gửi byte lệnh click/submit**, server báo lỗi sạch thay vì retry mù gây bấm lặp ngoài ý muốn.
+
+2. **Chống rò rỉ URL & token theo cấu trúc HTML/JS/JSON (Zero-Leak Redaction):**
+   - Trong thực tế, lỗi CDP, log hành động hay mô tả macro rất dễ vô tình mang theo URL ngân hàng, query chứa `?token=...` hoặc tiêu đề cửa sổ đang họp.
+   - `v6.6.0` tích hợp bộ quét theo ngữ cảnh ngoặc/escape (`_scan_payload_opaque_spans`, `_redact_inline_urls`, `_ProtLogStr`) và chế độ fail-closed ngay cả khi chạy tách rời `cu_helpers.macro_to_python`, tự thay thế các chuỗi nhạy cảm thành `<redacted>` / `<protected>`.
+
+3. **Tiền kiểm tra lược đồ cả 32 tool + bảo vệ điều hướng trong `batch` & `cdp_action`:**
+   - Mọi lệnh đi qua `_prevalidate_tool_call` (kiểm tra kiểu, URL hợp lệ, selector UIA, strict boolean `_as_bool`) trước khi chạm desktop hay trình duyệt.
+   - `batch` nay hỗ trợ luôn `reload`, `back`, `forward` — và tự làm mới metadata bảo vệ sau mỗi bước chuyển trang (`_ab_refresh_tab_meta`) để chặn ngay nếu trang tự redirect sang tab `[BANKING]`/`[CALLING]`/`[AUTH]`.
+   - `wait` tự chịu các lỗi CDP thoáng qua lúc trang đang nạp lại và tự chuẩn hóa `timeout >= 1000` sang mili-giây; Shadow DOM / iframe kiểm tra che khuất sâu 64 tầng và ưu tiên đúng nút trong `[role=dialog]`.
+
+4. **Khóa an toàn tiến trình con & bàn phím:**
+   - `_popen_detached` bảo đảm tiến trình con không bao giờ rò byte lạ vào đường ống stdio JSON-RPC của MCP.
+   - `_release_vks` chỉ nhả đúng các phím do chuỗi hiện tại vừa nhấn khi gặp lỗi; macro dùng kiểm tra mật khẩu fail-closed (`_is_password_or_unknown`) và khóa tiêu đề đầy đủ bằng HMAC (`_macro_title_hmac`).
+
+5. **Đạt chuẩn danh bạ MCP hiện đại:**
+   - Đủ cả **4 cờ MCP Tool Annotations** (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) cho **32/32 tool**, phủ test **100% tool**, khởi chạy `initialize`/`tools/list` an toàn trên sandbox Linux/macOS, và đã xóa sạch **0 cảnh báo** ở M8ven Trust Index.
+
+Xem release `v6.6.0` (kèm gói `.mcpb` đã ký băm SHA-256) tại:
+👉 https://github.com/athsou/agy-cpt-use-mcp.sou/releases/tag/v6.6.0
+```
+
+### 7.2 English — Reddit (`r/mcp`, `r/LocalLLaMA`, `r/ClaudeAI`) & Show HN Update Post
+
+```markdown
+Title: Show HN / Update: agy-cpt-use-mcp.sou v6.6.0 — What 40+ rounds of adversarial hardening taught me building a Windows Desktop & Multi-Profile Chrome MCP server
+
+Repo: https://github.com/athsou/agy-cpt-use-mcp.sou
+Release: https://github.com/athsou/agy-cpt-use-mcp.sou/releases/tag/v6.6.0 (MIT · Official MCP Registry `io.github.athsou/agy-cpt-use-mcp` · M8ven Verified Publisher, 0 quality warnings)
+
+When you run a Computer-Use MCP server on a daily-driver Windows machine (not a disposable Docker container), the hardest bugs aren't "how do I click a button" — they're edge cases that leak secrets, double-submit actions, or misfire mid-navigation.
+
+I just shipped **v6.6.0** (+6,400 lines of adversarial regression tests; 26/26 full Windows checks + 14/14 upgrade unit tests on Python 3.12 & 3.14) covering what broke when I stress-tested every tool:
+
+1. **Zero-duplicate mutation retries across parallel Chrome profiles:**
+   - Multi-profile `Agy Chrome Bridge v1.2.0` (`_CB_POOL`) now queries `tabs` and `downloads` across all live Chrome/Edge profiles in parallel and supports `tab_id="<pid>:<tabId>"` when two profiles share a numeric Chrome tab ID.
+   - Split bridge transport failures at the write boundary (`_CbPreWriteError`): if a socket EOF happens *after* a mutating request was written, it fails cleanly instead of blindly retrying a click/submit.
+2. **Structural secret & protected-URL redaction (zero-leak logs, errors, and exported macros):**
+   - Built a backslash-parity HTML/JS/JSON/URL scanner (`_scan_payload_opaque_spans`, `_redact_inline_urls`, `_ProtLogStr`) synced with a fail-closed fallback in `cu_helpers.macro_to_python` so banking/auth/call URLs, tokens, and protected window titles (`<protected>`) stay scrubbed out of diagnostics, action logs, and exported Python macros.
+3. **Fail-closed mid-navigation guards & upfront 32-tool prevalidation:**
+   - `app_browser`/`chrome_browser` `batch` now supports `reload`/`back`/`forward` and re-verifies live URL/title category (`_ab_refresh_tab_meta`) after navigation steps so redirects into `[BANKING]`/`[CALLING]`/`[AUTH]` tabs are blocked fail-closed.
+   - `cdp_action` enforces `_cdp_guard_page` across every sub-step; `wait` handles transient navigation CDP errors cleanly; Shadow DOM/iframe occlusion walks up to 64 layers and ranks visible `[role=dialog]` buttons ahead of occluded duplicates behind modals.
+   - Every tool call passes upfront schema/type/URL/strict-bool prevalidation (`_prevalidate_tool_call`) before touching the OS or browser.
+4. **Zero-leak stdio & MCP directory compliance:**
+   - `_popen_detached` guarantees child processes never corrupt the MCP JSON-RPC stdout pipe; `_release_vks` rolls back only newly pressed keys on failure.
+   - All **32/32 tools** declare explicit literal boolean `readOnlyHint`/`destructiveHint`/`idempotentHint`/`openWorldHint` annotations, **100% tool test coverage**, and safe non-Windows `initialize`/`tools/list` sandbox startup — clearing all M8ven Trust Index quality suggestions (0 warnings).
+
+Happy to discuss any of the Win32 UIA, MV3 Chrome Bridge, or adversarial URL-redaction details!
+```
+
+### 7.3 English — Short Release Post (X / Dev.to / GitHub Discussions)
+
+```markdown
+Just shipped **agy-cpt-use-mcp.sou v6.6.0** (MIT) — our biggest security, reliability & multi-profile release yet for Windows Desktop & Logged-In Chrome MCP automation:
+
+• Parallel multi-profile Chrome Bridge (`_CB_POOL`) + `tab_id="<pid>:<tabId>"` routing + post-write EOF no-retry guard (`_CbPreWriteError`)
+• 40+ phases of adversarial fail-closed hardening: upfront 32-tool prevalidation, structural HTML/JS/JSON URL secret redaction, mid-batch `reload`/`back`/`forward` redirect guards, 64-layer Shadow DOM/modal ranking & `_popen_detached` zero-pipe-leak spawning
+• Full 4-flag MCP annotations on all 32/32 tools, 100% tool test coverage (+6,400 lines of new tests), non-Windows sandbox-safe startup, and **0 quality warnings** on M8ven Trust Index (Verified Publisher · Live Monitored)
+
+Release + signed `.mcpb`: https://github.com/athsou/agy-cpt-use-mcp.sou/releases/tag/v6.6.0
+Official MCP Registry: `io.github.athsou/agy-cpt-use-mcp`
 ```

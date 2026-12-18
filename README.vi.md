@@ -9,7 +9,7 @@
 </p>
 
 <p>
-  <img src="https://img.shields.io/badge/version-v6.5.1-00E5FF?style=for-the-badge&labelColor=0D1422" alt="Version v6.5.1" />
+  <img src="https://img.shields.io/badge/version-v6.6.0-00E5FF?style=for-the-badge&labelColor=0D1422" alt="Version v6.6.0" />
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-0078D6?style=for-the-badge&labelColor=0D1422" alt="Windows 10/11" />
   <img src="https://img.shields.io/badge/python-3.10%2B-3776AB?style=for-the-badge&labelColor=0D1422" alt="Python 3.10+" />
   <img src="https://img.shields.io/badge/MCP%20Tools-32-10B981?style=for-the-badge&labelColor=0D1422" alt="32 MCP Tools" />
@@ -46,18 +46,17 @@
 
 ---
 
-## Điểm mới nổi bật trong bản `v6.5.1` (`Agy Chrome Bridge v1.2.0`)
+## Điểm mới nổi bật trong bản `v6.6.0` (`Agy Chrome Bridge v1.2.0`)
 
-Các nâng cấp mới trong **`v6.5.1`**:
-- **Đủ 4 MCP Tool Annotations (`32/32` Tool):** Toàn bộ `TOOLS` đều khai báo tường minh `"description"` cấp tool kèm cả 4 cờ boolean `readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint` khớp hành vi thực tế (đạt chuẩn kiểm duyệt OpenAI/Claude MCP directory và bộ quét tĩnh).
-- **Phủ test `100%` tool (`32/32`) & Khởi chạy an toàn trên sandbox non-Windows:** Mở rộng unit test + MCP stdio (`25/25` kiểm tra đầy đủ, `12/12` `--ci`, `14/14 OK` upgrade test) phủ toàn bộ **32/32** tool; guard `wintypes`/Win32 khi khởi tạo để chạy sạch `initialize`/`tools/list` trên Linux/macOS, đồng thời gắn marker PEP 508 `; sys_platform == "win32"` (đã kiểm chứng trên cả Python `3.12` & `3.14`).
-- **M8ven Verified Publisher · Live Monitored:** Xác minh quyền chủ sở hữu và bật quét lại tự động theo từng commit song song với Glama và Official MCP Registry (`io.github.athsou/agy-cpt-use-mcp`).
+Đợt nâng cấp lớn về bảo mật, độ ổn định và đa profile trong **`v6.6.0`**:
+- **Đa profile Chrome Bridge song song & định tuyến `<pid>:<tabId>`:** Quét song song `tabs`/`downloads` trên mọi profile Chrome/Edge đang bật native host (`_CB_POOL`), phân biệt chính xác tab trùng số ID giữa các profile bằng `tab_id="<pid>:<tabId>"`, và chặn retry mù sau khi đã ghi byte lệnh thay đổi trạng thái (`_CbPreWriteError`).
+- **Mở rộng `batch`, bền bỉ cho `wait` & chuẩn hóa Shadow DOM / Modal:** Bổ sung `reload`, `back`, `forward` vào `batch` kèm kiểm tra lại ngữ cảnh bảo vệ sau điều hướng (`_ab_refresh_tab_meta`) và ép kiểu boolean nghiêm ngặt (`_as_bool`); tự chịu lỗi CDP tạm thời khi `wait` đang tải trang (tự đổi `timeout >= 1000` sang ms); nâng cấp kiểm tra che khuất Shadow DOM/iframe 64 tầng và ưu tiên nút hiển thị trong `[role=dialog]`.
+- **Hơn 40 vòng gia cố bảo mật & chống rò rỉ (Fail-Closed Hardening):** Thêm tiền kiểm tra lược đồ & URL cho cả 32 tool trước khi chạy (`_prevalidate_tool_call`, `_is_valid_browser_url`); bộ che URL/token bí mật theo cấu trúc HTML/JS/JSON (`_scan_payload_opaque_spans`, `_redact_inline_urls`, `_ProtLogStr`, đồng bộ với `macro_to_python` chế độ fail-closed) giữ tiêu đề/URL nhạy cảm (`<protected>`) tuyệt đối không lọt vào log, lỗi hay macro xuất ra; bảo vệ từng bước con `_cdp_guard_page`, kiểm tra mật khẩu fail-closed (`_is_password_or_unknown`), khóa tiêu đề cửa sổ macro bằng HMAC (`_macro_title_hmac`), nhả phím an toàn `_release_vks` và `_popen_detached` không rò stdout vào ống MCP.
+- **Bộ test mở rộng & 0 cảnh báo trên M8ven:** Bổ sung **+6.400 dòng** test đối kháng (**`26/26 ok`** bản đầy đủ Windows, **`12/12`** `--ci`, **`14/14 OK`** upgrade test trên Python `3.12` & `3.14`) và đạt **0 quality suggestions** trên [M8ven Trust Index](https://m8ven.ai/mcp/athsou-agy-cpt-use-mcp-sou-26sf64?s=readme) (**Verified Publisher · Live Monitored**).
 
-Kế thừa trọn vẹn từ `v6.5.0` (`Agy Chrome Bridge v1.2.0`):
-- **Đa profile `Agy Chrome Bridge v1.2.0` (`_CB_POOL`):** Kết nối song song mọi profile Chrome/Edge đang bật native host (gắn nhãn `[P1]` / `[P2]` trong `tabs`), tự định tuyến đúng profile cho mọi lệnh `tab_id` / `windowId` (`eval`, `logs`, `upload`, `dialog`, `downloads`, `done`), tách riêng `chrome_own_tabs.json` theo PID và truy ngược qua `cmd.exe` để nhận đúng tiến trình trình duyệt gốc.
-- **Cô lập lỗi treo tab & bảo vệ timeout:** Cộng thêm `+6.0s` cho socket timeout phía Python và bọc `chrome.debugger.attach` (`4s`) + `syncAttachedFromTargets` (`2s`) trong `background.js`, tránh tình trạng 1 tab đứng hình kéo sập cả cầu nối.
-- **Không chặn nhầm Shadow DOM / `<slot>` Material:** Nâng cấp `__agyOccludedBy` (`__agyComposedContains` & `__agySameControlHost`) giúp click mượt các nút Web Component lồng Shadow DOM (`<md-icon-button>` + `<md-icon>`), vẫn giữ nguyên khóa khi có modal che thật.
-- **`launch_app` an toàn hơn & alias tiện lợi:** Dùng Win32 `CommandLineToArgvW` + `shell=False` trong `launch_app` (hỗ trợ `--profile-directory="Profile 10"` và URL chứa `&` không qua `cmd.exe`), thêm alias `keys` cho `hotkey`, và giữ trọn bộ tối ưu tốc độ từ `v6.4.0` (`19.1x` `batch`, `10.8x` SoM, `3.3–7.3x` `save_png_fast`, `3.3–11.8x` WinRT OCR lạnh, `2.8–3.1x` overlay `.sou`).
+Kế thừa trọn vẹn từ `v6.5.0`–`v6.5.1` (`Agy Chrome Bridge v1.2.0`):
+- **Đủ 4 MCP Tool Annotations (`32/32` Tool) & Khởi chạy an toàn trên sandbox non-Windows:** Khai báo tường minh `"description"` và 4 cờ boolean `readOnlyHint`/`destructiveHint`/`idempotentHint`/`openWorldHint`, phủ test **100% (`32/32`)** tool, chạy sạch `initialize`/`tools/list` trên Linux/macOS cùng marker PEP 508 `; sys_platform == "win32"`.
+- **Cô lập lỗi treo tab, `launch_app` Win32 chuẩn & tốc độ `v6.4.0`:** Bộ đệm socket `+6.0s`, khóa timeout `4s` cho `chrome.debugger.attach`, `CommandLineToArgvW` + `shell=False` trong `launch_app`, `19.1x` `batch`, `10.8x` SoM, `3.3–7.3x` `save_png_fast`, `3.3–11.8x` WinRT OCR lạnh và `2.8–3.1x` overlay `.sou`.
 
 ---
 
@@ -94,7 +93,7 @@ Hầu hết các trình điều khiển máy tính (Computer Use) bằng AI khi 
 
 ```mermaid
 flowchart TB
-    Client["MCP Client (Claude Desktop / Cursor / Windsurf / Antigravity)"] <-->|"Stdio JSON-RPC 2.0"| Server["agy_computer_use_mcp.py (v6.5.1 - 32 Tools)"]
+    Client["MCP Client (Claude Desktop / Cursor / Windsurf / Antigravity)"] <-->|"Stdio JSON-RPC 2.0"| Server["agy_computer_use_mcp.py (v6.6.0 - 32 Tools)"]
 
     Server --> Desktop["Nhân Win32 & UIA (cu_helpers.py + agy_screen_overlay.py)"]
     Server --> Vision["Thị giác & WinRT OCR (Windows.Media.Ocr + SoM + Lưới 3 tầng)"]

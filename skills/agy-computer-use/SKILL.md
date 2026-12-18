@@ -98,15 +98,15 @@ the user's Chrome), no desktop mouse or keyboard, so the user can keep working.
   badges onto the page, `screenshot(full_page=true)` captures up to 4096px height, `screenshot(region=[x1, y1, x2, y2])` crops 1:1 zoomed from the previous screenshot, and `viewport=[w,h]` / `device="mobile"|"desktop"|"reset"` emulates responsive layouts persistently until `device="reset"` (blocked on non-`[AGENT_WIN]` Chrome tabs unless `force=true`).
 - **Actions**: `open(url; new_tab)`, `tabs`, `activate`, `read(selector?)` (pierces same-origin iframes/shadow roots + Chrome OOPIFs), `click(ref | text | selector | x,y; clicks=2|3)`,
   `hover`, `type(ref | selector, text, clear, enter)` (Vietnamese + React-controlled inputs safe), `select(ref | selector, text)`,
-  `upload(ref | selector, files=[...])`, `press`, `scroll(dx/dy)`, `wait(selector | text | network_idle=true | ms | timeout)`, `dialog(accept=true|false)`,
-  `logs(log_filter=..., all_resources=..., errors_only=true)`, `viewport(viewport=[w,h] | device=...)`, `batch(steps=[...])` (allows `eval`, `activate`, `screenshot`, `dialog`, returns all image blocks), `back`, `forward`, `reload`, `close`, `eval(script/code)`.
+  `upload(ref | selector, files=[...])`, `press`, `scroll(dx/dy)`, `wait(selector | text | network_idle=true | ms | timeout)` (`timeout` in seconds; values `>=1000` auto-normalized as ms), `dialog(accept=true|false)`,
+  `logs(log_filter=..., all_resources=..., errors_only=true)`, `viewport(viewport=[w,h] | device=...)`, `batch(steps=[...])` (allows `reload`, `back`, `forward`, `eval`, `activate`, `screenshot`, `dialog`, returns all image blocks), `back`, `forward`, `reload`, `close`, `eval(script/code)`.
 - Local files work too: `open("D:\\...\\bao_cao.html")` or a PDF path, to preview what you made.
 - `open` creates the first tab by itself (and reopens the side panel if closed); `close` closes the tab when done.
 
 ## The user's Chrome / Edge
 
 - **First choice: `chrome_browser`** - drives the user's real Chrome in background tabs via Agy Chrome Bridge
-  (v1.2.0 MV3 extension, multi-profile `[P1]`/`[P2]` aggregation, supports OOPIF iframes, `cdp_batch`, console/network buffers, native JS dialogs, file upload chooser, downloads,
+  (v1.2.0 MV3 extension + multi-profile pool `[P1]`/`[P2]` with parallel `tabs`/`downloads`; pass full `tab_id="<pid>:<tabId>"` when two profiles share a numeric `tabId`; supports OOPIF iframes, `cdp_batch`, console/network buffers, native JS dialogs, file upload chooser, downloads,
   plus `[CALLING]`/`[AUDIBLE]`/`[PRIVATE_CHAT]`/`[BANKING]`/`[AGENT_WIN]` window & tab awareness),
   no mouse or keyboard stolen. Supports all `app_browser` actions (`snapshot` -> `ref=N`, `screenshot(som/region)`,
   `click`, `hover`, `type`, `select`, `upload`, `dialog`, `logs`, `batch`, `activate`) plus `downloads`, `new_window=true`,
@@ -114,6 +114,7 @@ the user's Chrome), no desktop mouse or keyboard, so the user can keep working.
   `open` automatically isolates into a background Chrome window (`[AGENT_WIN]`) whenever any existing Chrome window has a
   `[CALLING]`, `[AUDIBLE]`, `[PRIVATE_CHAT]`, or `[BANKING]` tab (or pass `new_window=true`), and minimized `[AGENT_WIN]`
   windows auto-restore cleanly on `screenshot`. Ask before submitting, sending, paying, or deleting.
+- **Fast `<2s` Colab / notebook handoff pattern**: combine cell preparation, code insertion, and execution into a single `chrome_browser(action="batch", tab_id=..., steps=[...])` call (prepare & populate the new cell BEFORE interrupting any Keep-Alive cell so GPU idle time stays under 2s with zero focus steal).
 
 ## Protecting the user's calls, private chats, and active hands (`[CALLING]` / `[PRIVATE_CHAT]` / `[USER_BUSY]`)
 
@@ -169,7 +170,7 @@ cmd/super or a key held with `key_event`) need `confirm=true`, and only after th
 | `observe` shows almost nothing in an Electron/Chromium app | Try `scope="document"`, then the screenshot route. |
 | `Unknown or expired shot_id` | Take a new screenshot. |
 | `ref #N is from an older observe/ui_tree list` | Use a number from the latest list, or observe again. |
-| `CDP call did not finish within ...s` | A tab is busy or the `evaluate` promise never settled; the connection was reset. Retry with `tab_index`, or use `read_text` / `observe`. |
+| `CDP call did not finish within ...s` | A tab is busy or the `evaluate` promise never settled; the connection was reset. Retry with `tab_id=` (on `chrome_browser`/`app_browser`; `tab_index` is only for debug-port `cdp_action`), or use `action='dialog'` / `'reload'`. |
 
 ## Quota
 

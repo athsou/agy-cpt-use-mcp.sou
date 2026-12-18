@@ -2,6 +2,27 @@
 
 All notable changes to `agy-cpt-use-mcp.sou` are documented in this file.
 
+## [6.6.0] — 2026-12-18
+
+### Added & Improved
+- **Parallel Multi-Profile Chrome Bridge Pool & `<pid>:<tabId>` Routing (`src/agy_computer_use_mcp.py`, `skills/agy-computer-use/SKILL.md`):**
+  - Parallelized `tabs` and `downloads` collection across all live multi-profile `Agy Chrome Bridge` hosts (`_CB_POOL` via `concurrent.futures`), and added explicit `tab_id="<pid>:<tabId>"` routing to disambiguate colliding numeric Chrome tab IDs across concurrent profiles.
+  - Added `_CbPreWriteError` write-boundary guard in `_cb_call` so mutating bridge requests never blindly retry after request bytes have been sent (eliminating duplicate clicks/submits on socket EOF).
+- **Expanded Browser `batch`, Resilient `wait`, and Modal/Shadow DOM Precision (`src/agy_computer_use_mcp.py`, `src/cu_helpers.py`):**
+  - Added `reload`, `back`, and `forward` actions to `app_browser` / `chrome_browser` `batch` workflows, paired with strict boolean parsing (`_as_bool`) and fail-closed post-navigation tab metadata verification (`_ab_refresh_tab_meta`) so mid-batch redirects into protected tabs are blocked immediately.
+  - Made `wait` resilient to transient CDP evaluation errors during navigation (`_is_transient_wait_eval_err` vs `_is_fatal_wait_tab_err`) and auto-normalized `timeout >= 1000` values as milliseconds.
+  - Upgraded `SELECT_OPTION_JS`, 64-layer Shadow DOM/iframe occlusion detection, and modal duplicate-button ranking (preferring visible controls inside an active `[role=dialog]` over occluded buttons behind it).
+  - Documented the `<2s` notebook/Colab handoff pattern in `skills/agy-computer-use/SKILL.md` (single `chrome_browser(action="batch", tab_id=...)` call with zero focus steal).
+- **40+ Phase Security, Privacy & Fail-Closed Hardening (`src/agy_computer_use_mcp.py`, `src/cu_helpers.py`):**
+  - **Upfront 32-Tool Prevalidation:** Added `_prevalidate_tool_call`, `_prevalidate_top_tool_args`, `_prevalidate_app_browser`, `_prevalidate_desktop_batch`, `_validate_uia_selector_fields`, and `_is_valid_browser_url` to reject malformed URLs, wrong argument types, and unsafe selector inputs before executing desktop/browser actions.
+  - **Structural URL & Secret Redaction Engine:** Added backslash-parity HTML/JS/JSON/URL scanner (`_scan_payload_opaque_spans`, `_redact_inline_urls`, `_scrub_note_secrets`, `_sanitize_log_arg`, `_ProtLogStr` cross-navigation log tagging) synced with `cu_helpers.macro_to_python` (`repr(...)` safe docstring escaping + fail-closed `ImportError` fallback) and `canonicalize_url_for_classify` so sensitive URLs, tokens, and protected window titles (`<protected>`) never leak into error messages, action logs, or exported Python macros.
+  - **Playwright CDP & Macro Safety:** Added full sub-step `_cdp_guard_page` protection (including `page.title()` redirect/fail-closed checks), fail-closed password detection (`_is_password_or_unknown`), full-title HMAC window matching (`_macro_title_hmac`), safe partial held-key rollback (`_release_vks`), and `_popen_detached` zero-stdout-leak child process spawning.
+- **M8ven Trust Index Clean Pass:**
+  - Cleared **100%** of `// quality suggestions` on [M8ven Trust Index](https://m8ven.ai/mcp/athsou-agy-cpt-use-mcp-sou-26sf64?s=readme) (0 warnings, **Verified Publisher · ⚡ Live Monitored**).
+
+### Verified
+- Expanded `tests/test_computer_use.py` by **+6,400 lines** of adversarial hardening checks (**26/26 ok** full Windows suite with disk MCP schema parity, **12/12 ok** `--ci`) and verified `tests/test_computer_use_upgrades.py` (**14/14 OK**) across Python `3.12` and `3.14`.
+
 ## [6.5.1] — 2026-12-12
 
 ### Added & Improved

@@ -7,12 +7,14 @@
 from __future__ import annotations
 
 import atexit
+import copy
 import ctypes
 try:
     from ctypes import wintypes
 except Exception:
     wintypes = None
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -22,7 +24,7 @@ import tempfile
 import threading
 import time
 import unicodedata
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse, urlsplit
 
 # ---------------------------------------------------------------- Win32 / DWM helpers
 try:
@@ -500,7 +502,52 @@ def _readline_with_timeout(stream, timeout_s: float) -> str:
     return box[0] if box else ""
 
 
-def ocr_image_pil(img, region: list | tuple | None = None, lang: str = "",
+_BCP47_PRIVATE_RE = re.compile(r"^[xX](?:-[a-zA-Z0-9]{1,8})+$")
+_BCP47_GRANDFATHERED = {
+    "en-gb-oed", "i-ami", "i-bnn", "i-default", "i-enochian", "i-hak",
+    "i-klingon", "i-lux", "i-mingo", "i-navajo", "i-pwn", "i-tao",
+    "i-tay", "i-tsu", "sgn-be-fr", "sgn-be-nl", "sgn-ch-de",
+    "art-lojban", "cel-gaulish", "no-bok", "no-nyn", "zh-guoyu",
+    "zh-hakka", "zh-min", "zh-min-nan", "zh-xiang",
+}
+_BCP47_LANG_RE = re.compile(
+    r"^(?:[a-zA-Z]{2,3}(?:-[a-zA-Z]{3}){0,3}|[a-zA-Z]{4}|[a-zA-Z]{5,8})"
+    r"(?:-[a-zA-Z]{4})?"
+    r"(?:-(?:[a-zA-Z]{2}|[0-9]{3}))?"
+    r"(?:-(?:[a-zA-Z0-9]{5,8}|[0-9][a-zA-Z0-9]{3}))*"
+    r"(?:-[0-9A-WY-Za-wy-z](?:-[a-zA-Z0-9]{2,8})+)*"
+    r"(?:-[xX](?:-[a-zA-Z0-9]{1,8})+)?$"
+)
+
+
+def _is_bcp47_lang_tag(tag: str) -> bool:
+    if not isinstance(tag, str) or not tag or not tag.isascii():
+        return False
+    if tag.lower() in _BCP47_GRANDFATHERED or _BCP47_PRIVATE_RE.fullmatch(tag):
+        return True
+    if not _BCP47_LANG_RE.fullmatch(tag):
+        return False
+    seen_ext: set[str] = set()
+    seen_var: set[str] = set()
+    in_ext = False
+    for idx, sub in enumerate(tag.lower().split("-")):
+        if idx == 0:
+            continue
+        if sub == "x":
+            break
+        if len(sub) == 1:
+            in_ext = True
+            if sub in seen_ext:
+                return False
+            seen_ext.add(sub)
+        elif not in_ext and (len(sub) >= 5 or (len(sub) == 4 and sub[0].isdigit())):
+            if sub in seen_var:
+                return False
+            seen_var.add(sub)
+    return True
+
+
+def ocr_image_pil(img, *legacy_pos, region: list | tuple | None = None, lang: str = "",
                   query: str | None = None, exact: bool = False, timeout_s: float = 10.0) -> list[dict]:
     """Run fast local Windows.Media.Ocr on `img` (or `region=[x1, y1, x2, y2]` in `img` pixels).
 
@@ -511,8 +558,39 @@ def ocr_image_pil(img, region: list | tuple | None = None, lang: str = "",
     """
     from PIL import Image, ImageOps
 
-    if isinstance(region, str):
-        lang, region = region, None
+    if len(legacy_pos) > 2:
+        raise TypeError(f"ocr_image_pil expected at most 3 positional arguments, got {1 + len(legacy_pos)}")
+    if len(legacy_pos) >= 1:
+        p0 = legacy_pos[0]
+        if (
+            len(legacy_pos) == 1
+            and isinstance(p0, str)
+            and region is None
+            and not lang
+            and (p0 == "" or _is_bcp47_lang_tag(p0))
+        ):
+            lang = p0
+        else:
+            if region is not None:
+                raise TypeError("ocr_image_pil got multiple values for argument 'region'")
+            region = p0
+    if len(legacy_pos) == 2:
+        if lang:
+            raise TypeError("ocr_image_pil got multiple values for argument 'lang'")
+        if not isinstance(legacy_pos[1], str):
+            raise ValueError("lang must be a string")
+        lang = legacy_pos[1]
+    if not isinstance(lang, str):
+        raise ValueError("lang must be a string")
+    if lang != "" and not _is_bcp47_lang_tag(lang):
+        raise ValueError(f"Invalid BCP-47 language tag {lang!r}")
+    if region is not None:
+        if not isinstance(region, (list, tuple)) or len(region) != 4 or any(
+            isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(float(v)) for v in region
+        ):
+            raise ValueError("ocr_region must be [x1, y1, x2, y2] in pixels")
+        if float(region[2]) <= float(region[0]) or float(region[3]) <= float(region[1]):
+            raise ValueError(f"Invalid ocr_region {region}: expected x2 > x1 and y2 > y1")
 
     iw, ih = img.size
     if iw <= 0 or ih <= 0:
@@ -520,8 +598,6 @@ def ocr_image_pil(img, region: list | tuple | None = None, lang: str = "",
     ox, oy = 0, 0
     work = img.convert("RGB")
     if region is not None:
-        if not isinstance(region, (list, tuple)) or len(region) != 4:
-            raise ValueError("ocr_region must be [x1, y1, x2, y2] in pixels")
         rx1, ry1, rx2, ry2 = [int(round(float(v))) for v in region]
         rx1 = max(0, min(iw - 1, rx1))
         ry1 = max(0, min(ih - 1, ry1))
@@ -739,14 +815,15 @@ def walk_ui_cached(auto_mod, root_ctrl, max_depth: int, max_nodes: int, budget_s
 _DOM_LIB_JS = r"""
 const __agyFrameOffset = (doc) => {
   let ox = 0, oy = 0, cur = doc;
-  while (cur && cur !== document) {
+  for (let i = 0; i < 64 && cur && cur !== document; i++) {
     const win = cur.defaultView;
     const fe = win && win.frameElement;
     if (!fe) break;
     const r = fe.getBoundingClientRect();
-    const cs = fe.ownerDocument.defaultView.getComputedStyle(fe);
-    ox += r.left + (parseFloat(cs.borderLeftWidth) || 0) + (parseFloat(cs.paddingLeft) || 0);
-    oy += r.top + (parseFloat(cs.borderTopWidth) || 0) + (parseFloat(cs.paddingTop) || 0);
+    const pWin = fe.ownerDocument && fe.ownerDocument.defaultView;
+    const cs = (pWin && pWin.getComputedStyle && pWin.getComputedStyle(fe)) || {};
+    ox += r.left + (parseFloat(cs.borderLeftWidth) || fe.clientLeft || 0) + (parseFloat(cs.paddingLeft) || 0);
+    oy += r.top + (parseFloat(cs.borderTopWidth) || fe.clientTop || 0) + (parseFloat(cs.paddingTop) || 0);
     cur = fe.ownerDocument;
   }
   return [ox, oy];
@@ -764,7 +841,7 @@ const __agyComposedContains = (parent, child) => {
   if (parent === child) return true;
   if (parent.contains && parent.contains(child)) return true;
   let cur = child;
-  for (let i = 0; i < 32 && cur; i++) {
+  for (let i = 0; i < 128 && cur; i++) {
     if (cur === parent) return true;
     if (cur.assignedSlot) { cur = cur.assignedSlot; continue; }
     if (cur.parentNode) { cur = cur.parentNode; continue; }
@@ -788,15 +865,39 @@ const __agySameControlHost = (a, b) => {
   return /button|icon|link|tab|menu-?item|switch|checkbox|radio|chip|fab|toggle/.test(tag)
     || ['button', 'menuitem', 'tab', 'link', 'switch', 'checkbox', 'radio', 'option'].includes(role);
 };
+const __agyDeepElementFromPoint = (doc, targetEl, x, y) => {
+  let hit = doc && doc.elementFromPoint ? doc.elementFromPoint(x, y) : null;
+  for (let i = 0; i < 64 && hit && hit.shadowRoot && hit.shadowRoot.elementFromPoint; i++) {
+    let inner = null;
+    try { inner = hit.shadowRoot.elementFromPoint(x, y); } catch (_) { break; }
+    if (!inner || inner === hit) break;
+    hit = inner;
+  }
+  const rn = targetEl && targetEl.getRootNode ? targetEl.getRootNode() : null;
+  if (rn && rn !== doc && rn.elementFromPoint && (!hit || (hit !== targetEl && __agyComposedContains(hit, targetEl)))) {
+    try {
+      const rHit = rn.elementFromPoint(x, y);
+      if (rHit) {
+        hit = rHit;
+        for (let i = 0; i < 64 && hit && hit.shadowRoot && hit.shadowRoot.elementFromPoint; i++) {
+          let inner = null;
+          try { inner = hit.shadowRoot.elementFromPoint(x, y); } catch (_) { break; }
+          if (!inner || inner === hit) break;
+          hit = inner;
+        }
+      }
+    } catch (_) {}
+  }
+  return hit;
+};
 const __agyOccludedBy = (e, rect) => {
   const doc = e.ownerDocument;
   const cx = rect.left + rect.width / 2, cy = rect.top + rect.height / 2;
   const win = doc.defaultView;
-  if (cx < 0 || cy < 0 || cx > win.innerWidth || cy > win.innerHeight) return null;
-  let hit = doc.elementFromPoint(cx, cy);
-  if (e.getRootNode && e.getRootNode().elementFromPoint) {
-    try { hit = e.getRootNode().elementFromPoint(cx, cy) || hit; } catch (_) {}
+  if (cx < 0 || cy < 0 || cx >= win.innerWidth || cy >= win.innerHeight) {
+    return doc !== document ? 'iframe-clipped' : null;
   }
+  const hit = __agyDeepElementFromPoint(doc, e, cx, cy);
   if (hit && hit !== e && !__agyComposedContains(e, hit) && !__agyComposedContains(hit, e) && !__agySameControlHost(e, hit)) {
     const isOwnLabel = !!(e.labels && Array.from(e.labels).some(lb => lb === hit || lb.contains(hit)));
     if (!isOwnLabel) {
@@ -805,21 +906,41 @@ const __agyOccludedBy = (e, rect) => {
     }
   }
   if (doc !== document) {
-    const [ox, oy] = __agyFrameOffset(doc);
-    const tx = cx + ox, ty = cy + oy;
-    if (tx >= 0 && ty >= 0 && tx <= window.innerWidth && ty <= window.innerHeight) {
-      const topHit = document.elementFromPoint(tx, ty);
-      const fe = win && win.frameElement;
-      if (topHit && fe && topHit !== fe && !__agyComposedContains(fe, topHit) && !__agyComposedContains(topHit, fe)) {
-        const lbl = (topHit.getAttribute && (topHit.getAttribute('aria-label') || topHit.id)) || topHit.tagName.toLowerCase();
+    let curWin = win, curX = cx, curY = cy, reachedTop = false;
+    for (let depth = 0; depth < 64 && curWin && curWin.frameElement; depth++) {
+      const fe = curWin.frameElement;
+      const pDoc = fe.ownerDocument;
+      const pWin = pDoc && pDoc.defaultView;
+      if (!pWin) break;
+      const fr = fe.getBoundingClientRect();
+      const fcs = (pWin.getComputedStyle && pWin.getComputedStyle(fe)) || {};
+      const offL = (parseFloat(fcs.borderLeftWidth) || fe.clientLeft || 0) + (parseFloat(fcs.paddingLeft) || 0);
+      const offT = (parseFloat(fcs.borderTopWidth) || fe.clientTop || 0) + (parseFloat(fcs.paddingTop) || 0);
+      const offR = (parseFloat(fcs.borderRightWidth) || 0) + (parseFloat(fcs.paddingRight) || 0);
+      const offB = (parseFloat(fcs.borderBottomWidth) || 0) + (parseFloat(fcs.paddingBottom) || 0);
+      const cW = Math.max(0, fr.width - offL - offR);
+      const cH = Math.max(0, fr.height - offT - offB);
+      if (curX < 0 || curY < 0 || curX >= cW || curY >= cH) return 'iframe-clipped';
+      curX += fr.left + offL;
+      curY += fr.top + offT;
+      if (curX < 0 || curY < 0 || curX >= pWin.innerWidth || curY >= pWin.innerHeight) {
+        return pDoc === document ? 'iframe-offscreen' : 'iframe-clipped';
+      }
+      const pHit = __agyDeepElementFromPoint(pDoc, fe, curX, curY);
+      if (!pHit) return 'iframe-clipped';
+      if (pHit !== fe && !__agyComposedContains(fe, pHit) && !__agyComposedContains(pHit, fe)) {
+        const lbl = (pHit.getAttribute && (pHit.getAttribute('aria-label') || pHit.id)) || pHit.tagName.toLowerCase();
         return String(lbl).slice(0, 40);
       }
+      if (pDoc === document) { reachedTop = true; break; }
+      curWin = pWin;
     }
+    if (!reachedTop) return 'iframe-clipped';
   }
   return null;
 };
 const __agyWalk = (rootNode, doc, out, depth) => {
-  if (!rootNode || depth > 8) return;
+  if (!rootNode || depth > 64) return;
   const stack = [rootNode];
   while (stack.length) {
     const cur = stack.pop();
@@ -841,13 +962,100 @@ const __agyWalk = (rootNode, doc, out, depth) => {
     }
   }
 };
-const __agyLabel = (e) => {
+const __agyInputType = (e) => {
+  if (!e || String(e.tagName || '').toUpperCase() !== 'INPUT') return '';
+  return String(e.type || (e.getAttribute && e.getAttribute('type')) || 'text').toLowerCase();
+};
+const __agyIsPwd = (e) => __agyInputType(e) === 'password';
+const __agyLabel = (e, forceMaskVal = false) => {
   const norm = s => String(s || '').replace(/\s+/g, ' ').trim();
   const al = e.getAttribute && e.getAttribute('aria-label');
   if (al) return norm(al);
   const lb = e.labels && e.labels[0] ? norm(e.labels[0].innerText) : '';
   if (lb) return lb;
-  return norm(e.innerText || e.value || e.placeholder || e.title || e.alt || e.name || '');
+  const val = (forceMaskVal || __agyIsPwd(e)) ? '' : (e.value || '');
+  return norm(e.innerText || val || e.placeholder || e.title || e.alt || e.name || '');
+};
+const __agyInModal = (e) => {
+  let cur = e;
+  for (let i = 0; i < 96 && cur; i++) {
+    if (cur.nodeType === 1) {
+      const tag = cur.tagName;
+      const role = ((cur.getAttribute && cur.getAttribute('role')) || '').toLowerCase();
+      const ariaHidden = cur.getAttribute && cur.getAttribute('aria-hidden') === 'true';
+      const isDlg = (tag === 'DIALOG' && cur.hasAttribute('open'))
+        || (!ariaHidden && (role === 'dialog' || role === 'alertdialog' || (cur.getAttribute && cur.getAttribute('aria-modal') === 'true')));
+      if (isDlg && __agyVis(cur)) return true;
+    }
+    if (cur.parentElement) { cur = cur.parentElement; continue; }
+    const root = cur.getRootNode ? cur.getRootNode() : null;
+    if (root && root.host && root.host !== cur) { cur = root.host; continue; }
+    break;
+  }
+  return false;
+};
+const __agyInViewport = (e, r, doc) => {
+  const d = doc || e.ownerDocument;
+  const win = d && d.defaultView;
+  if (!win || !r || r.width <= 0 || r.height <= 0) return false;
+  const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+  if (cx < 0 || cy < 0 || cx >= win.innerWidth || cy >= win.innerHeight) return false;
+  if (d !== document) {
+    let curWin = win, curX = cx, curY = cy, reachedTop = false;
+    for (let depth = 0; depth < 64 && curWin && curWin.frameElement; depth++) {
+      const fe = curWin.frameElement;
+      const pDoc = fe.ownerDocument;
+      const pWin = pDoc && pDoc.defaultView;
+      if (!pWin) return false;
+      const fr = fe.getBoundingClientRect();
+      const fcs = (pWin.getComputedStyle && pWin.getComputedStyle(fe)) || {};
+      const offL = (parseFloat(fcs.borderLeftWidth) || fe.clientLeft || 0) + (parseFloat(fcs.paddingLeft) || 0);
+      const offT = (parseFloat(fcs.borderTopWidth) || fe.clientTop || 0) + (parseFloat(fcs.paddingTop) || 0);
+      const offR = (parseFloat(fcs.borderRightWidth) || 0) + (parseFloat(fcs.paddingRight) || 0);
+      const offB = (parseFloat(fcs.borderBottomWidth) || 0) + (parseFloat(fcs.paddingBottom) || 0);
+      const cW = Math.max(0, fr.width - offL - offR);
+      const cH = Math.max(0, fr.height - offT - offB);
+      if (curX < 0 || curY < 0 || curX >= cW || curY >= cH) return false;
+      curX += fr.left + offL;
+      curY += fr.top + offT;
+      if (curX < 0 || curY < 0 || curX >= pWin.innerWidth || curY >= pWin.innerHeight) return false;
+      if (pDoc === document) { reachedTop = true; break; }
+      curWin = pWin;
+    }
+    if (!reachedTop) return false;
+  }
+  return true;
+};
+const __agyStoreResolved = (el) => {
+  const w = window;
+  w.__agyLastTok = (w.__agyLastTok || 0) + 1;
+  const tok = w.__agyLastTok;
+  w.__agyLastMap = w.__agyLastMap || Object.create(null);
+  w.__agyLastMap[tok] = el;
+  const old = tok - 16;
+  if (old > 0 && w.__agyLastMap[old]) delete w.__agyLastMap[old];
+  return tok;
+};
+const __agyScrollFrameIfNeeded = (doc) => {
+  if (!doc || doc === document) return;
+  const chain = [];
+  let curWin = doc.defaultView;
+  for (let i = 0; i < 64 && curWin && curWin.frameElement; i++) {
+    const fe = curWin.frameElement;
+    chain.push(fe);
+    const pDoc = fe.ownerDocument;
+    if (!pDoc || pDoc === document) break;
+    curWin = pDoc.defaultView;
+  }
+  for (let i = chain.length - 1; i >= 0; i--) {
+    const fe = chain[i];
+    const pWin = fe.ownerDocument && fe.ownerDocument.defaultView;
+    if (!pWin) continue;
+    const fr = fe.getBoundingClientRect();
+    if (fr.top < 0 || fr.left < 0 || fr.bottom > pWin.innerHeight || fr.right > pWin.innerWidth) {
+      fe.scrollIntoView({ block: 'center', inline: 'center' });
+    }
+  }
 };
 """
 
@@ -882,7 +1090,7 @@ DOM_SNAPSHOT_JS = r"""(opts => {
     const ref = nextRef++;
     window.__agyRefs[ref] = { el, doc };
     const occ = __agyOccludedBy(el, r);
-    const itype = tag === 'INPUT' ? (el.type || 'text').toLowerCase() : '';
+    const itype = tag === 'INPUT' ? __agyInputType(el) : '';
     const isPwd = itype === 'password';
     const entry = {
       ref,
@@ -926,19 +1134,31 @@ AB_RESOLVE_REF_JS = r"""(q => {
   const rec = bag[q.ref];
   if (!rec || !rec.el || !rec.el.isConnected) return { error: 'stale_or_unknown_ref' };
   const el = rec.el, doc = rec.doc || el.ownerDocument;
-  if (q.scroll !== false) el.scrollIntoView({ block: 'center', inline: 'center' });
+  const win = doc.defaultView;
+  if (q.scroll !== false) __agyScrollFrameIfNeeded(doc);
+  const r0 = el.getBoundingClientRect();
+  const fullyInVp = r0.width > 0 && r0.height > 0 && win && r0.top >= 0 && r0.left >= 0 && r0.bottom <= win.innerHeight && r0.right <= win.innerWidth;
+  if (q.scroll !== false && !fullyInVp) el.scrollIntoView({ block: 'center', inline: 'center' });
+  const r1 = el.getBoundingClientRect();
+  if (r1.width <= 0 || r1.height <= 0) return { error: 'Element is hidden or 0x0 now' };
+  const occ1 = __agyOccludedBy(el, r1) || (!__agyInViewport(el, r1, doc) ? 'offscreen' : null);
+  const wasPwd = __agyIsPwd(el);
+  if (q.focus && !occ1) {
+    try { el.focus({ preventScroll: true }); } catch (_) { el.focus(); }
+  }
+  const isPwdNow = wasPwd || __agyIsPwd(el);
   const r = el.getBoundingClientRect();
-  if (r.width <= 0 || r.height <= 0) return { error: 'Element is hidden or 0x0 now' };
   const [ox, oy] = __agyFrameOffset(doc);
-  if (q.focus) el.focus();
+  const occFinal = !el.isConnected ? 'detached' : (__agyOccludedBy(el, r) || (!__agyInViewport(el, r, doc) ? 'offscreen' : null));
   return {
     x: r.left + ox + r.width / 2,
     y: r.top + oy + r.height / 2,
     tag: el.tagName.toLowerCase(),
-    type: (el.type || '').toLowerCase(),
-    label: __agyLabel(el).slice(0, 60),
-    occludedBy: __agyOccludedBy(el, r),
+    type: isPwdNow ? 'password' : (el.tagName === 'INPUT' ? __agyInputType(el) : String(el.type || '').toLowerCase()),
+    label: __agyLabel(el, isPwdNow).slice(0, 60),
+    occludedBy: occFinal,
     disabled: !!el.disabled || el.getAttribute('aria-disabled') === 'true',
+    targetToken: __agyStoreResolved(el),
   };
 })"""
 
@@ -946,11 +1166,29 @@ AB_FIND_JS_V2 = r"""(q => {
 """ + _DOM_LIB_JS + r"""
   const all = [];
   __agyWalk(document.documentElement, document, all, 0);
+  const rankTier = (arr) => {
+    if (q.index != null || arr.length <= 1) return arr;
+    const scored = arr.map((item, pos) => {
+      const r = item.el.getBoundingClientRect();
+      const inVp = __agyInViewport(item.el, r, item.doc);
+      const occ = inVp ? __agyOccludedBy(item.el, r) : null;
+      const inMod = __agyInModal(item.el);
+      let score = 1;
+      if (inVp && occ) score = 0;
+      else if (inMod && inVp) score = 4;
+      else if (inMod) score = 3;
+      else if (inVp) score = 2;
+      return { item, pos, score };
+    });
+    scored.sort((a, b) => (b.score - a.score) || (a.pos - b.pos));
+    return scored.map(s => s.item);
+  };
   let matches = [];
   if (q.selector) {
     for (const { el, doc } of all) {
       try { if (el.matches(q.selector) && __agyVis(el)) matches.push({ el, doc }); } catch (_) {}
     }
+    matches = rankTier(matches);
   } else if (q.text) {
     const norm = s => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase(), t = norm(q.text);
     const interRe = /^(A|BUTTON|INPUT|SELECT|TEXTAREA|LABEL|SUMMARY)$/;
@@ -969,23 +1207,53 @@ AB_FIND_JS_V2 = r"""(q => {
       }
     }
     anyExact.sort((a, b) => a.el.innerText.length - b.el.innerText.length);
-    matches = [...exact, ...partial, ...anyExact];
+    matches = [...rankTier(exact), ...rankTier(partial), ...rankTier(anyExact)];
   }
-  const pick = matches[q.index || 0];
+  const idx = (q.index == null) ? 0 : q.index;
+  const pick = matches[idx];
   if (!pick) return null;
   const { el, doc } = pick;
-  el.scrollIntoView({ block: 'center', inline: 'center' });
+  const win = doc.defaultView;
+  const r0 = el.getBoundingClientRect();
+  const inVp0 = __agyInViewport(el, r0, doc);
+  const occ0 = inVp0 ? __agyOccludedBy(el, r0) : null;
+  if (q.index == null && inVp0 && occ0) {
+    const [ox0, oy0] = __agyFrameOffset(doc);
+    return {
+      x: r0.left + ox0 + r0.width / 2,
+      y: r0.top + oy0 + r0.height / 2,
+      tag: el.tagName.toLowerCase(),
+      type: (el.tagName === 'INPUT' ? __agyInputType(el) : String(el.type || '').toLowerCase()),
+      label: __agyLabel(el).slice(0, 60),
+      occludedBy: occ0,
+      disabled: !!el.disabled || el.getAttribute('aria-disabled') === 'true',
+      targetToken: __agyStoreResolved(el),
+    };
+  }
+  __agyScrollFrameIfNeeded(doc);
+  const rPre = el.getBoundingClientRect();
+  const fullyInVp = rPre.width > 0 && rPre.height > 0 && win && rPre.top >= 0 && rPre.left >= 0 && rPre.bottom <= win.innerHeight && rPre.right <= win.innerWidth;
+  if (!fullyInVp) el.scrollIntoView({ block: 'center', inline: 'center' });
+  const r1 = el.getBoundingClientRect();
+  if (r1.width <= 0 || r1.height <= 0) return null;
+  const occ1 = __agyOccludedBy(el, r1) || (!__agyInViewport(el, r1, doc) ? 'offscreen' : null);
+  const wasPwd = __agyIsPwd(el);
+  if (q.focus && !occ1) {
+    try { el.focus({ preventScroll: true }); } catch (_) { el.focus(); }
+  }
+  const isPwdNow = wasPwd || __agyIsPwd(el);
   const r = el.getBoundingClientRect();
   const [ox, oy] = __agyFrameOffset(doc);
-  if (q.focus) el.focus();
+  const occFinal = !el.isConnected ? 'detached' : (__agyOccludedBy(el, r) || (!__agyInViewport(el, r, doc) ? 'offscreen' : null));
   return {
     x: r.left + ox + r.width / 2,
     y: r.top + oy + r.height / 2,
     tag: el.tagName.toLowerCase(),
-    type: (el.type || '').toLowerCase(),
-    label: __agyLabel(el).slice(0, 60),
-    occludedBy: __agyOccludedBy(el, r),
+    type: isPwdNow ? 'password' : (el.tagName === 'INPUT' ? __agyInputType(el) : String(el.type || '').toLowerCase()),
+    label: __agyLabel(el, isPwdNow).slice(0, 60),
+    occludedBy: occFinal,
     disabled: !!el.disabled || el.getAttribute('aria-disabled') === 'true',
+    targetToken: __agyStoreResolved(el),
   };
 })"""
 
@@ -999,10 +1267,22 @@ REACT_SET_VALUE_JS = r"""(q => {
     for (const { el } of all) { try { if (el.matches(sel)) return el; } catch (_) {} }
     return null;
   };
-  const rec = q.ref ? (window.__agyRefs || {})[q.ref] : null;
-  const el = rec ? rec.el : (q.selector ? findSel(q.selector) : document.activeElement);
+  let el = null;
+  if (q.targetToken != null) {
+    const tokEl = window.__agyLastMap ? window.__agyLastMap[q.targetToken] : null;
+    if (!tokEl || !tokEl.isConnected) return { error: 'stale_target_token' };
+    el = tokEl;
+  } else if (q.ref != null) {
+    const rec = (window.__agyRefs || {})[q.ref];
+    if (!rec || !rec.el || !rec.el.isConnected) return { error: 'stale_or_unknown_ref' };
+    el = rec.el;
+  } else {
+    el = q.selector ? findSel(q.selector) : document.activeElement;
+  }
   if (!el || !el.isConnected) return { error: 'Element not found or detached' };
+  let wasPwd = __agyIsPwd(el);
   el.focus();
+  if (__agyIsPwd(el)) wasPwd = true;
   const tag = el.tagName;
   const win = el.ownerDocument.defaultView || window;
   if (tag === 'INPUT' || tag === 'TEXTAREA') {
@@ -1011,35 +1291,86 @@ REACT_SET_VALUE_JS = r"""(q => {
     const tracker = el._valueTracker;
     const oldVal = el.value;
     if (desc && desc.set) desc.set.call(el, q.value); else el.value = q.value;
+    if (__agyIsPwd(el)) wasPwd = true;
     if (tracker) tracker.setValue(oldVal);
     el.dispatchEvent(new win.Event('input', { bubbles: true }));
+    if (__agyIsPwd(el)) wasPwd = true;
     el.dispatchEvent(new win.Event('change', { bubbles: true }));
-    return { ok: true, value: (el.type === 'password') ? '<password>' : String(el.value || '').slice(0, 80) };
+    if (__agyIsPwd(el)) wasPwd = true;
+    return { ok: true, isPassword: wasPwd, value: wasPwd ? '<password>' : String(el.value || '').slice(0, 80) };
   }
   return { ok: false, tag };
 })"""
 
 SELECT_OPTION_JS = r"""(q => {
 """ + _DOM_LIB_JS + r"""
-  const findSel = sel => {
-    const direct = document.querySelector(sel);
-    if (direct) return direct;
+  const rankTier = (arr) => {
+    if (q.index != null || arr.length <= 1) return arr;
+    const scored = arr.map((item, pos) => {
+      const r = item.el.getBoundingClientRect();
+      const inVp = __agyInViewport(item.el, r, item.doc);
+      const occ = inVp ? __agyOccludedBy(item.el, r) : null;
+      const inMod = __agyInModal(item.el);
+      let score = 1;
+      if (inVp && occ) score = 0;
+      else if (inMod && inVp) score = 4;
+      else if (inMod) score = 3;
+      else if (inVp) score = 2;
+      return { item, pos, score };
+    });
+    scored.sort((a, b) => (b.score - a.score) || (a.pos - b.pos));
+    return scored.map(s => s.item);
+  };
+  let el = null, doc = document;
+  if (q.targetToken != null) {
+    const tokEl = window.__agyLastMap ? window.__agyLastMap[q.targetToken] : null;
+    if (!tokEl || !tokEl.isConnected) return { error: 'stale_target_token' };
+    el = tokEl;
+    doc = el.ownerDocument || document;
+  } else if (q.ref != null) {
+    const rec = (window.__agyRefs || {})[q.ref];
+    if (!rec || !rec.el || !rec.el.isConnected) return { error: 'stale_or_unknown_ref' };
+    el = rec.el;
+    doc = rec.doc || el.ownerDocument || document;
+  } else if (q.selector) {
     const all = [];
     __agyWalk(document.documentElement, document, all, 0);
-    for (const { el } of all) { try { if (el.matches(sel)) return el; } catch (_) {} }
-    return null;
-  };
-  const rec = q.ref ? (window.__agyRefs || {})[q.ref] : null;
-  const el = rec ? rec.el : (q.selector ? findSel(q.selector) : null);
+    let matches = [];
+    for (const item of all) {
+      try { if (item.el.matches(q.selector) && __agyVis(item.el)) matches.push(item); } catch (_) {}
+    }
+    matches = rankTier(matches);
+    const idx = (q.index == null) ? 0 : q.index;
+    const pick = matches[idx];
+    if (pick) { el = pick.el; doc = pick.doc || el.ownerDocument || document; }
+  }
   if (!el || !el.isConnected || el.tagName !== 'SELECT') return { error: 'SELECT element not found' };
+  if (!__agyVis(el)) return { error: 'SELECT element is hidden' };
+  const r0 = el.getBoundingClientRect();
+  const inVp0 = __agyInViewport(el, r0, doc);
+  const occ0 = inVp0 ? __agyOccludedBy(el, r0) : null;
+  if (occ0) return { error: "Element is covered/occluded by '" + occ0 + "': dismiss modal/overlay first", occludedBy: occ0 };
+  __agyScrollFrameIfNeeded(doc);
+  const win = doc.defaultView || window;
+  const rPre = el.getBoundingClientRect();
+  const fullyInVp = rPre.width > 0 && rPre.height > 0 && win && rPre.top >= 0 && rPre.left >= 0 && rPre.bottom <= win.innerHeight && rPre.right <= win.innerWidth;
+  if (!fullyInVp) el.scrollIntoView({ block: 'center', inline: 'center' });
+  const r1 = el.getBoundingClientRect();
+  if (!__agyInViewport(el, r1, doc)) return { error: 'SELECT element is outside viewport' };
+  const occ1 = __agyOccludedBy(el, r1);
+  if (occ1) return { error: "Element is covered/occluded by '" + occ1 + "': dismiss modal/overlay first", occludedBy: occ1 };
   const want = String(q.value ?? '').trim();
   const wantLow = want.toLowerCase();
   const opts = [...(el.options || [])];
   let match = opts.find(o => o.value === want) || opts.find(o => o.text.trim().toLowerCase() === wantLow)
            || opts.find(o => o.text.trim().toLowerCase().includes(wantLow));
   if (!match) return { error: 'Option not found', available: opts.slice(0, 20).map(o => ({ value: o.value, text: o.text.trim() })) };
-  el.focus();
-  const win = el.ownerDocument.defaultView || window;
+  try { el.focus({ preventScroll: true }); } catch (_) { el.focus(); }
+  if (!el.isConnected || !__agyVis(el)) return { error: 'SELECT element detached or hidden on focus' };
+  const r2 = el.getBoundingClientRect();
+  if (!__agyInViewport(el, r2, doc)) return { error: 'SELECT element moved outside viewport on focus' };
+  const occ2 = __agyOccludedBy(el, r2);
+  if (occ2) return { error: "Element is covered/occluded by '" + occ2 + "': dismiss modal/overlay first", occludedBy: occ2 };
   const desc = Object.getOwnPropertyDescriptor(win.HTMLSelectElement.prototype, 'value');
   if (desc && desc.set) desc.set.call(el, match.value); else el.value = match.value;
   el.dispatchEvent(new win.Event('input', { bubbles: true }));
@@ -1158,7 +1489,7 @@ AB_WAIT_WALK_JS = r"""(q => {
       if (!needle) return true;
       const subAll = [];
       __agyWalk(el, el.ownerDocument || document, subAll, 0);
-      const pieces = [el.innerText || el.textContent || el.value || ''];
+      const pieces = [el.innerText || el.textContent || (__agyIsPwd(el) ? '' : (el.value || ''))];
       for (const sub of subAll) {
         if (sub.el.shadowRoot) pieces.push(sub.el.shadowRoot.textContent || '');
         if (sub.el.tagName === 'IFRAME') {
@@ -1184,6 +1515,40 @@ AB_WAIT_WALK_JS = r"""(q => {
   return false;
 })"""
 
+AB_ACTIVE_IS_PASSWORD_JS = r"""(() => {
+  let cur = document.activeElement;
+  for (let i = 0; i < 64 && cur; i++) {
+    if (cur.shadowRoot && cur.shadowRoot.activeElement && cur.shadowRoot.activeElement !== cur) {
+      cur = cur.shadowRoot.activeElement;
+      continue;
+    }
+    const tag = String(cur.tagName || '').toUpperCase();
+    if (tag === 'IFRAME' || tag === 'FRAME') {
+      try {
+        const fd = cur.contentDocument;
+        if (!fd) return 'unknown';
+        if (fd.activeElement && fd.activeElement !== cur) {
+          cur = fd.activeElement;
+          continue;
+        }
+      } catch (_) {
+        return 'unknown';
+      }
+      break;
+    }
+    break;
+  }
+  if (!cur) return false;
+  if ((cur.shadowRoot && cur.shadowRoot.activeElement && cur.shadowRoot.activeElement !== cur)
+      || String(cur.tagName || '').toUpperCase() === 'IFRAME'
+      || String(cur.tagName || '').toUpperCase() === 'FRAME') {
+    return 'unknown';
+  }
+  if (String(cur.tagName || '').toUpperCase() !== 'INPUT') return false;
+  const tp = String(cur.type || (cur.getAttribute && cur.getAttribute('type')) || '').toLowerCase();
+  return tp === 'password';
+})()"""
+
 
 def set_window_rect_or_state(u32, hwnd: int, state: str | None = None, rect: list[int] | None = None) -> dict:
     """Apply window state ('normal'|'maximized'|'minimized') via ShowWindow and/or [x, y, width, height] via SetWindowPos."""
@@ -1204,6 +1569,12 @@ def set_window_rect_or_state(u32, hwnd: int, state: str | None = None, rect: lis
         if hasattr(u32, "GetAncestor"):
             u32.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
             u32.GetAncestor.restype = wintypes.HWND
+    st = None
+    if state is not None:
+        if not isinstance(state, str) or state not in ("normal", "restore", "maximized", "maximize", "minimized", "minimize"):
+            raise ValueError(f"Unsupported window state {state!r}; expected 'normal', 'maximized', or 'minimized'")
+        st = state
+
     if not h or not u32.IsWindow(h):
         raise RuntimeError(f"Window HWND {hwnd} does not exist")
     try:
@@ -1211,12 +1582,6 @@ def set_window_rect_or_state(u32, hwnd: int, state: str | None = None, rect: lis
             h = int(u32.GetAncestor(h, 2) or h)
     except Exception:
         pass
-
-    st = None
-    if state is not None:
-        st = str(state).strip().lower()
-        if st not in ("normal", "restore", "maximized", "maximize", "minimized", "minimize"):
-            raise ValueError(f"Unsupported window state {state!r}; expected 'normal', 'maximized', or 'minimized'")
 
     parsed_rect = None
     if rect is not None:
@@ -1323,18 +1688,143 @@ def _host_is(host: str, domain: str) -> bool:
     return host == domain or host.endswith("." + domain)
 
 
+_UNICODE_DOT_RE = re.compile(r"[\u3002\uff0e\uff61]")
+
+
+def _clean_url_for_classify(url: str) -> str:
+    return "".join(ch for ch in (url or "").strip() if ord(ch) >= 32 and not (0x7F <= ord(ch) <= 0x9F))
+
+
+def _normalize_special_url_slashes(url: str) -> str:
+    m_sch = re.match(r"^([a-zA-Z][a-zA-Z0-9+.-]*):(.*)$", url)
+    if not m_sch:
+        return url
+    sch = m_sch.group(1).lower()
+    if sch not in ("http", "https", "ws", "wss", "ftp", "file"):
+        return url
+    rest = m_sch.group(2)
+    q_idx = len(rest)
+    for sep in ("?", "#"):
+        pos = rest.find(sep)
+        if pos != -1 and pos < q_idx:
+            q_idx = pos
+    head = rest[:q_idx].replace("\\", "/")
+    if sch in ("http", "https", "ws", "wss", "ftp") and head:
+        head = "//" + head.lstrip("/")
+    return f"{sch}:{head}{rest[q_idx:]}"
+
+
+def canonicalize_url_host(host: str) -> str:
+    raw_h = (host or "").strip()
+    if not raw_h:
+        return ""
+    try:
+        h = unquote(raw_h)
+    except Exception:
+        h = raw_h
+    h = "".join(ch for ch in h if ord(ch) >= 32 and not (0x7F <= ord(ch) <= 0x9F))
+    h = _UNICODE_DOT_RE.sub(".", h)
+    h = unicodedata.normalize("NFKC", h).lower().rstrip(".")
+    if not h or ":" in h or h.isascii():
+        return h
+    labels: list[str] = []
+    for lbl in h.split("."):
+        if not lbl or lbl.isascii():
+            labels.append(lbl)
+            continue
+        try:
+            labels.append(lbl.encode("idna").decode("ascii").lower())
+        except Exception:
+            labels.append(lbl)
+    return ".".join(labels).rstrip(".")
+
+
+_SINGLE_DOT_SEGMENTS = {".", "%2e"}
+_DOUBLE_DOT_SEGMENTS = {"..", ".%2e", "%2e.", "%2e%2e"}
+_NON_SEP_PCT_RE = re.compile(r"%(?![2][fF]|[5][cC])[0-9a-fA-F]{2}")
+
+
+def _unquote_path_segment(seg: str) -> str:
+    try:
+        return _NON_SEP_PCT_RE.sub(lambda m: unquote(m.group(0)), seg)
+    except Exception:
+        return seg
+
+
+def canonicalize_url_path(path: str) -> str:
+    if not path:
+        return ""
+    p = path.replace("\\", "/")
+    leading_slash = p.startswith("/")
+    body = p[1:] if leading_slash else p
+    raw_segs = body.split("/")
+    last_idx = len(raw_segs) - 1
+    parts: list[str] = []
+    for idx, seg in enumerate(raw_segs):
+        low = seg.lower()
+        if low in _SINGLE_DOT_SEGMENTS:
+            if idx == last_idx:
+                parts.append("")
+            continue
+        if low in _DOUBLE_DOT_SEGMENTS:
+            if parts:
+                parts.pop()
+            if idx == last_idx:
+                parts.append("")
+            continue
+        parts.append(_unquote_path_segment(seg))
+    out = ("/" if leading_slash else "") + "/".join(parts)
+    try:
+        out = unquote(out)
+    except Exception:
+        pass
+    out = out.replace("\\", "/")
+    if not out and leading_slash:
+        return "/"
+    return re.sub(r"/+", "/", out)
+
+
+def canonicalize_url_for_classify(url: str) -> tuple[str, str, str]:
+    raw = _clean_url_for_classify(url)
+    if not raw:
+        return "", "", ""
+    raw = _normalize_special_url_slashes(raw)
+    try:
+        u = urlsplit(raw)
+    except Exception:
+        return "", "", ""
+    scheme = (u.scheme or "").lower()
+    host = canonicalize_url_host(u.hostname or "")
+    path = canonicalize_url_path(u.path or "")
+    return scheme, host, path
+
+
+def _is_call_host_path(host: str, path: str) -> bool:
+    if _host_is(host, "messenger.com") and re.match(r"^/(?:group)?call(?:/|$)", path):
+        return True
+    if _host_is(host, "facebook.com") and re.match(r"^/(?:group)?call(?:/|$)", path):
+        return True
+    if _host_is(host, "zoom.us") and re.match(r"^/(?:wc|j|s)(?:/|$)", path):
+        return True
+    if _host_is(host, "meet.google.com") and (
+        re.match(r"^/[a-z]{3}-[a-z]{4}-[a-z]{3}(?:/|$)", path)
+        or path.startswith(("/lookup/", "/_meet/"))
+    ):
+        return True
+    if (_host_is(host, "teams.microsoft.com") or _host_is(host, "teams.live.com")) and (
+        "/meetup-join/" in path or path.startswith("/meet/")
+    ):
+        return True
+    return False
+
+
 def is_local_or_test_url(url: str) -> bool:
     """True for localhost/file/about/RFC-2606 test URLs that must never trip privacy blockers."""
-    raw = (url or "").strip()
-    if not raw:
+    scheme, host, _ = canonicalize_url_for_classify(url)
+    if not scheme and not host:
         return False
-    try:
-        u = urlparse(raw)
-    except Exception:
-        return False
-    if u.scheme.lower() in ("about", "file"):
+    if scheme in ("about", "file"):
         return True
-    host = (u.hostname or "").lower().rstrip(".")
     if host in {"localhost", "127.0.0.1", "::1"} or host.endswith(".local"):
         return True
     return any(_host_is(host, d) for d in ("example.com", "example.org", "example.net"))
@@ -1348,15 +1838,11 @@ def classify_browser_tab(
     window_type: str = "normal",
 ) -> str | None:
     """Return 'CALLING' | 'BANKING' | 'AUTH' | 'PRIVATE_CHAT' | 'EMAIL' | None."""
-    if is_local_or_test_url(url):
+    clean_u = _clean_url_for_classify(url)
+    if is_local_or_test_url(clean_u):
         return None
-    try:
-        u = urlparse((url or "").strip())
-    except Exception:
-        return None
-    scheme = (u.scheme or "").lower()
-    host = (u.hostname or "").lower().rstrip(".")
-    path = (u.path or "").lower()
+    scheme, host, raw_path = canonicalize_url_for_classify(clean_u)
+    path = raw_path.lower()
     ttl = (title or "").lower()
 
     if scheme in ("chrome", "edge"):
@@ -1370,7 +1856,8 @@ def classify_browser_tab(
 
     if (
         (is_comms and ((audible and not muted) or window_type == "popup" or _CALL_TITLE_RE.search(ttl)))
-        or _CALL_URL_RE.search(url or "")
+        or _is_call_host_path(host, path)
+        or _CALL_URL_RE.search(f"{host}{path}")
         or _EXPLICIT_CALL_TITLE_RE.search(ttl)
     ):
         return "CALLING"
@@ -1616,6 +2103,158 @@ def resolve_app_region(app_name: str, preset: str | None = None, width: int = 0,
     return [x1, y1, x2, y2] if x2 > x1 and y2 > y1 else None
 
 
+VALID_MACRO_PARAM_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_MACRO_PARAM_RE = re.compile(r"\{\{([A-Za-z_][A-Za-z0-9_]*)\}\}")
+_STRICT_BRACE_SCAN_RE = re.compile(r"\{\{([A-Za-z_][A-Za-z0-9_]*)\}\}|\{\{|\}\}")
+_MACRO_REP_KEYS = ("text", "value", "url", "fill_text", "selector", "query", "ocr_query", "expect_url")
+
+
+def extract_macro_placeholders(v) -> set[str]:
+    out: set[str] = set()
+    if isinstance(v, str):
+        for m in _STRICT_BRACE_SCAN_RE.finditer(v):
+            if m.group(1) is not None:
+                out.add(m.group(1))
+    elif isinstance(v, (list, tuple)):
+        for item in v:
+            out.update(extract_macro_placeholders(item))
+    elif isinstance(v, dict):
+        for val in v.values():
+            out.update(extract_macro_placeholders(val))
+    return out
+
+
+def find_invalid_macro_placeholders(v) -> list[str]:
+    bad: set[str] = set()
+    def _walk(obj) -> None:
+        if isinstance(obj, str):
+            for m in _STRICT_BRACE_SCAN_RE.finditer(obj):
+                if m.group(1) is None:
+                    bad.add(m.group(0))
+        elif isinstance(obj, (list, tuple)):
+            for item in obj:
+                _walk(item)
+        elif isinstance(obj, dict):
+            for val in obj.values():
+                _walk(val)
+    _walk(v)
+    return sorted(bad)
+
+
+def validate_macro_params_manifest(raw_params) -> list[str]:
+    if raw_params is None:
+        return []
+    if not isinstance(raw_params, list):
+        raise ValueError("Macro 'params' metadata must be a list of parameter names")
+    for mp in raw_params:
+        if not isinstance(mp, str) or not VALID_MACRO_PARAM_RE.fullmatch(mp):
+            raise ValueError(f"Invalid macro parameter name {mp!r}: must match [A-Za-z_][A-Za-z0-9_]*")
+    return list(raw_params)
+
+
+def validate_macro_params_dict(params) -> dict:
+    if params is None:
+        return {}
+    if not isinstance(params, dict):
+        raise ValueError("params must be an object mapping parameter names to scalar values")
+    for pk, pv in params.items():
+        if not isinstance(pk, str) or not VALID_MACRO_PARAM_RE.fullmatch(pk):
+            raise ValueError(f"Invalid macro parameter name {pk!r}: must match [A-Za-z_][A-Za-z0-9_]*")
+        if pv is None or isinstance(pv, (dict, list, tuple, set)):
+            raise ValueError("params must be an object mapping parameter names to scalar values")
+    return params
+
+
+def validate_macro_steps_list(steps) -> list[dict]:
+    if not isinstance(steps, list):
+        raise ValueError("Macro 'steps' must be a list")
+    for si, st in enumerate(steps, 1):
+        if not isinstance(st, dict) or not isinstance(st.get("tool"), str) or not st["tool"]:
+            raise ValueError(f"Invalid macro step {si}: expected object with 'tool'")
+        if st.get("args") is not None and not isinstance(st.get("args"), dict):
+            raise ValueError(f"Invalid macro step {si}: 'args' must be an object")
+    return steps
+
+
+def _strip_batch_container(v):
+    if isinstance(v, str):
+        try:
+            parsed = json.loads(v)
+        except Exception:
+            return v
+        if isinstance(parsed, (list, dict)):
+            return strip_macro_auth_flags(parsed)
+        return v
+    return strip_macro_auth_flags(v)
+
+
+def strip_macro_auth_flags(obj):
+    if isinstance(obj, dict):
+        return {
+            k: (_strip_batch_container(v) if k in ("steps", "actions") else v)
+            for k, v in obj.items()
+            if k not in ("force", "confirm")
+        }
+    if isinstance(obj, (list, tuple)):
+        return [strip_macro_auth_flags(x) for x in obj]
+    return obj
+
+
+def parameterize_macro_steps(steps: list, params: dict | None) -> list:
+    """Return a deep copy of `steps` with param literals replaced outside double-brace tokens and auth flags stripped."""
+    validate_macro_steps_list(steps)
+    clean_params = validate_macro_params_dict(params)
+    new_steps = copy.deepcopy(steps)
+    for s in new_steps:
+        if isinstance(s.get("args"), dict):
+            s["args"] = strip_macro_auth_flags(s["args"])
+    orig_bad = find_invalid_macro_placeholders([s.get("args") or {} for s in new_steps])
+    if orig_bad:
+        raise ValueError(f"Invalid macro placeholder(s): {orig_bad}")
+    if not clean_params:
+        return new_steps
+    lit_to_tok: dict[str, str] = {}
+    for key, literal in sorted(clean_params.items(), key=lambda kv: (-len(str(kv[1])), kv[0])):
+        lit_s = str(literal)
+        if lit_s:
+            lit_to_tok.setdefault(lit_s, "{{" + key + "}}")
+    if not lit_to_tok:
+        return new_steps
+    lit_re = re.compile("|".join(re.escape(lit) for lit in lit_to_tok))
+
+    def _sub_str(s: str) -> str:
+        out_parts: list[str] = []
+        pos = 0
+        for m in _STRICT_BRACE_SCAN_RE.finditer(s):
+            if m.start() > pos:
+                out_parts.append(lit_re.sub(lambda lm: lit_to_tok[lm.group(0)], s[pos:m.start()]))
+            out_parts.append(m.group(0))
+            pos = m.end()
+        if pos < len(s):
+            out_parts.append(lit_re.sub(lambda lm: lit_to_tok[lm.group(0)], s[pos:]))
+        return "".join(out_parts)
+
+    def _rep_obj(obj) -> None:
+        if not isinstance(obj, dict):
+            return
+        for rk in _MACRO_REP_KEYS:
+            if isinstance(obj.get(rk), str):
+                obj[rk] = _sub_str(obj[rk])
+        if isinstance(obj.get("files"), str):
+            obj["files"] = _sub_str(obj["files"])
+        elif isinstance(obj.get("files"), list):
+            obj["files"] = [_sub_str(f) if isinstance(f, str) else f for f in obj["files"]]
+        for nk in ("steps", "actions"):
+            if isinstance(obj.get(nk), list):
+                for sub in obj[nk]:
+                    _rep_obj(sub)
+
+    for s in new_steps:
+        if isinstance(s, dict):
+            _rep_obj(s.get("args"))
+    return new_steps
+
+
 def macro_to_python(macro_or_path: dict | str | Path, scripts_dir: Path | str | None = None) -> str:
     """Convert an agy-computer-use macro JSON into an editable, runnable Python script using cu.handle_tool_call."""
     if isinstance(macro_or_path, (str, Path)):
@@ -1625,31 +2264,527 @@ def macro_to_python(macro_or_path: dict | str | Path, scripts_dir: Path | str | 
     sdir = str(Path(scripts_dir) if scripts_dir else _SCRIPTS_DIR)
     name = str(macro.get("name") or "macro_run")
     desc = str(macro.get("description") or "")
-    params = list(macro.get("params") or [])
+    _cu_mod = sys.modules.get("agy_computer_use_mcp")
+    if _cu_mod is None:
+        _cu_dir = str(_SCRIPTS_DIR)
+        _sp_added = _cu_dir not in sys.path
+        if _sp_added:
+            sys.path.insert(0, _cu_dir)
+        try:
+            import agy_computer_use_mcp as _cu_mod  # type: ignore
+        except Exception:
+            _cu_mod = None
+        finally:
+            if _sp_added:
+                try:
+                    sys.path.remove(_cu_dir)
+                except ValueError:
+                    pass
+    if _cu_mod is not None and hasattr(_cu_mod, "_redact_macro_preview_text"):
+        desc = _cu_mod._redact_macro_preview_text(desc)
+    elif desc:
+        def _fb_bs(s_fb: str, idx_fb: int) -> int:
+            k_fb = idx_fb - 1
+            while k_fb >= 0 and s_fb[k_fb] == "\\":
+                k_fb -= 1
+            return idx_fb - 1 - k_fb
+
+        def _fb_find_q(s_fb: str, q_idx: int, b_open: int, start_from: int | None = None) -> int:
+            q_c = s_fb[q_idx]
+            j_fb = (q_idx + 1) if start_from is None else start_from
+            n_fb = len(s_fb)
+            while j_fb < n_fb:
+                pq = s_fb.find(q_c, j_fb)
+                if pq == -1:
+                    return -1
+                if _fb_bs(s_fb, pq) == b_open:
+                    return pq
+                j_fb = pq + 1
+            return -1
+
+        def _fb_in_outer_q(s_fb: str, limit: int, q_c: str, b_lvl: int) -> bool:
+            in_q = False
+            j_fb = 0
+            while j_fb < limit:
+                pq = s_fb.find(q_c, j_fb, limit)
+                if pq == -1:
+                    break
+                if _fb_bs(s_fb, pq) == b_lvl:
+                    if (not in_q) and b_lvl == 0 and q_c == "'" and pq > 0 and s_fb[pq - 1].isalnum():
+                        is_py_pfx = (s_fb[pq - 1] in "rRbBuUfF") and (pq == 1 or not s_fb[pq - 2].isalnum())
+                        if not is_py_pfx:
+                            j_fb = pq + 1
+                            continue
+                    in_q = not in_q
+                j_fb = pq + 1
+            return in_q
+
+        def _fb_tag_end(s_fb: str, lt_i: int) -> int:
+            n_t = len(s_fb)
+            jt = lt_i + 1
+            while jt < n_t:
+                c_t = s_fb[jt]
+                if c_t in "\r\n":
+                    return -1
+                bl_t = 0
+                while jt + bl_t < n_t and s_fb[jt + bl_t] == "\\":
+                    bl_t += 1
+                if jt + bl_t < n_t and s_fb[jt + bl_t] in ('"', "'"):
+                    cj_t = _fb_find_q(s_fb, jt + bl_t, bl_t)
+                    if cj_t != -1:
+                        jt = cj_t + 1
+                        continue
+                if c_t == ">":
+                    return jt
+                jt += 1
+            return -1
+
+        def _fb_redact_opaque(s_fb: str) -> str:
+            opt_iw = r"(?:[ \t]|(?:\\\\)*\\[tfv])*"
+            opt_sw = r"(?:\s|(?:\\\\)*\\(?:[nrtfv]|x20|xa0|u0020|u00a0|u2028|u2029))*"
+            head_re = re.compile(
+                r"(?:"
+                r"(?i:javascript|vbscript):(?=" + opt_sw + r"(?:[\\/]+|[a-zA-Z0-9\[@'\"`({!~_+$%#?,;.*=-]|\\+['\"`]))"
+                r"|(?i:data):(?=[\\/]+|[a-zA-Z0-9\[@'\"`({!~_+$%#?,;.*=-]|\\+['\"`]|" + opt_iw + r"(?:[a-zA-Z0-9.+-]+/[a-zA-Z0-9.+-]+|;base64\b|,))"
+                r"|(?i:mailto):(?=[\\/]+|[a-zA-Z0-9\[@'\"`({!~_+$%#?,;.*=-]|\\+['\"`]|" + opt_iw + r"(?:[^\s'\"<>@/?#]+@|\?[a-zA-Z0-9_]))"
+                r"|(?i:tel|sms):(?=[\\/]+|[a-zA-Z0-9\[@'\"`({!~_+$%#?,;.*=-]|\\+['\"`])"
+                r")"
+            )
+            void_tags = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
+            ew_re = re.compile(r"^(?:\\\\)*\\(?:[nrtfv]|x20|xa0|u0020|u00a0|u2028|u2029)", re.I)
+            ec_end_re = re.compile(r"(?<!\\)(?:\\\\)*\\(?:[nrtfv0]|x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4})$")
+            js_kw = {
+                "return", "throw", "void", "typeof", "delete", "new",
+                "in", "instanceof", "yield", "await",
+                "const", "let", "var", "function", "async",
+            }
+            next_url_re = re.compile(r"(?:[a-zA-Z][a-zA-Z0-9+.-]*://|//(?=[a-zA-Z0-9\[])|(?i:javascript|vbscript|data|mailto|tel|sms|about|blob|filesystem|view-source):)")
+
+            def _fb_find_quoted_close(s_q: str, qo_i: int, bo_i: int, ce_i: int, sch_q: str) -> int:
+                q_c0 = s_q[qo_i]
+                nq = len(s_q)
+                is_sq = sch_q in ("javascript", "vbscript")
+                dc = False
+                in_ht = False
+                to_i = -1
+                hed = 0
+                pdq = bdq = cdq = 0
+                erq = True
+                iq = ce_i
+                while iq < nq:
+                    blq = 0
+                    while iq + blq < nq and s_q[iq + blq] == "\\":
+                        blq += 1
+                    if iq + blq < nq and s_q[iq + blq] in ('"', "'", "`"):
+                        qc2 = s_q[iq + blq]
+                        qp2 = iq + blq
+                        if qc2 != q_c0 or blq > bo_i:
+                            cj2 = _fb_find_q(s_q, qp2, blq)
+                            if cj2 != -1:
+                                iq = cj2 + 1
+                                erq = False
+                                continue
+                            iq = qp2 + 1
+                            continue
+                        if blq == bo_i:
+                            is_eq = is_sq or (sch_q == "data" and dc and not in_ht)
+                            if in_ht or (sch_q == "data" and hed > 0) or (is_eq and (erq or pdq > 0 or bdq > 0 or cdq > 0)):
+                                cj2 = _fb_find_q(s_q, qp2, bo_i)
+                                if cj2 != -1 and _fb_find_q(s_q, cj2, bo_i) != -1:
+                                    iq = cj2 + 1
+                                    erq = False
+                                    continue
+                            return qp2
+                    if blq > 0:
+                        mew2 = ew_re.match(s_q[iq:])
+                        if mew2:
+                            iq += len(mew2.group(0))
+                            continue
+                        iq += blq + (1 if iq + blq < nq else 0)
+                        erq = False
+                        continue
+                    chq = s_q[iq]
+                    if sch_q == "data":
+                        if chq == "," and not dc:
+                            dc = True
+                            erq = True
+                            iq += 1
+                            continue
+                        if dc:
+                            if (not in_ht) and chq == "<" and iq + 1 < nq and (s_q[iq + 1].isalpha() or s_q[iq + 1] in "/!?"):
+                                in_ht = True
+                                to_i = iq
+                                iq += 1
+                                continue
+                            if in_ht and chq == ">":
+                                in_ht = False
+                                it2 = s_q[to_i + 1:iq].strip()
+                                if it2 and it2[0] not in "!?":
+                                    ic2 = it2.startswith("/")
+                                    sc2 = it2.endswith("/")
+                                    mtn2 = re.match(r"^/?([a-zA-Z][a-zA-Z0-9:-]*)", it2)
+                                    tn2 = mtn2.group(1).lower() if mtn2 else ""
+                                    if ic2:
+                                        hed = max(0, hed - 1)
+                                    elif (not sc2) and tn2 and (tn2 not in void_tags):
+                                        hed += 1
+                                iq += 1
+                                continue
+                    if (is_sq or (sch_q == "data" and dc)) and not in_ht:
+                        if chq.isspace():
+                            iq += 1; continue
+                        if chq == "(":
+                            pdq += 1; erq = True; iq += 1; continue
+                        if chq == ")":
+                            if pdq > 0: pdq -= 1
+                            erq = False; iq += 1; continue
+                        if chq == "[":
+                            bdq += 1; erq = True; iq += 1; continue
+                        if chq == "]":
+                            if bdq > 0: bdq -= 1
+                            erq = False; iq += 1; continue
+                        if chq == "{":
+                            cdq += 1; erq = True; iq += 1; continue
+                        if chq == "}":
+                            if cdq > 0: cdq -= 1
+                            erq = False; iq += 1; continue
+                        if chq == ";":
+                            erq = False; iq += 1; continue
+                        if chq in "=+?:!~*/%&|^-<>,":
+                            erq = not (chq in "+-" and iq > ce_i and s_q[iq - 1] == chq)
+                            iq += 1; continue
+                        if chq.isalpha() or chq in "_$":
+                            ids2 = iq
+                            while iq < nq and (s_q[iq].isalnum() or s_q[iq] in "_$"):
+                                iq += 1
+                            erq = ((s_q[ids2 - 1] if ids2 > ce_i else "") != "." and s_q[ids2:iq] in js_kw)
+                            continue
+                        erq = False
+                    iq += 1
+                return -1
+
+            out_fb: list[str] = []
+            pos_fb = 0
+            n_fb = len(s_fb)
+            while pos_fb < n_fb:
+                m_o = head_re.search(s_fb, pos_fb)
+                if not m_o:
+                    break
+                st, ce = m_o.start(), m_o.end()
+                sch_l = s_fb[st:ce - 1].lower()
+                if st > 0 and s_fb[st - 1] in ('"', "'", "`"):
+                    qc = s_fb[st - 1]
+                    bo = _fb_bs(s_fb, st - 1)
+                    if _fb_in_outer_q(s_fb, st, qc, bo):
+                        cj = _fb_find_quoted_close(s_fb, st - 1, bo, ce, sch_l)
+                        if cj != -1:
+                            se = cj - bo
+                            out_fb.append(s_fb[pos_fb:st])
+                            out_fb.append("<redacted>")
+                            out_fb.append(s_fb[se:cj + 1])
+                            pos_fb = cj + 1
+                            continue
+                        out_fb.append(s_fb[pos_fb:st])
+                        out_fb.append("<redacted>")
+                        pos_fb = n_fb
+                        break
+                if st > 0 and re.match(r"[a-zA-Z0-9+.-]", s_fb[st - 1]) and not ec_end_re.search(s_fb[:st]):
+                    out_fb.append(s_fb[pos_fb:ce])
+                    pos_fb = ce
+                    continue
+                is_sc = sch_l in ("javascript", "vbscript")
+                is_djs = (
+                    sch_l == "data"
+                    and bool(re.match(r"^\s*(?:(?:text|application)/(?:x-)?(?:javascript|ecmascript)|(?:application|text)/(?:[a-z0-9.+-]+\+)?json)\b", s_fb[ce:], re.I))
+                )
+                wrap_lt = (st > 0 and s_fb[st - 1] == "<")
+                d_comma = False
+                h_depth = 0
+                pd = bd = cd = 0
+                erhs = True
+                i_fb = ce
+                if sch_l in ("data", "mailto"):
+                    while i_fb < n_fb and s_fb[i_fb] in " \t":
+                        i_fb += 1
+                def _fb_skip_ws(idx_w: int) -> tuple[int, bool]:
+                    sw_nl = False
+                    while idx_w < n_fb:
+                        if s_fb[idx_w].isspace():
+                            if s_fb[idx_w] in "\r\n\u2028\u2029":
+                                sw_nl = True
+                            idx_w += 1
+                            continue
+                        if s_fb[idx_w] == "\\":
+                            mew_w = ew_re.match(s_fb[idx_w:])
+                            if mew_w:
+                                if mew_w.group(0).lower().endswith(("\\n", "\\r", "\\u2028", "\\u2029")):
+                                    sw_nl = True
+                                idx_w += len(mew_w.group(0))
+                                continue
+                        break
+                    return idx_w, sw_nl
+
+                def _fb_inner_lt_gt(gt_idx: int) -> bool:
+                    if ">" not in s_fb[gt_idx + 1:]:
+                        return False
+                    ri, _ = _fb_skip_ws(gt_idx + 1)
+                    if ri >= n_fb:
+                        return False
+                    rc = s_fb[ri]
+                    if rc in "'\"`([+!~-" or (rc == "\\" and ri + 1 < n_fb and s_fb[ri + 1] in "'\"`"):
+                        return True
+                    if rc.isdigit():
+                        ide = ri
+                        while ide < n_fb and (s_fb[ide].isalnum() or s_fb[ide] in "._"):
+                            ide += 1
+                        opi, _ = _fb_skip_ws(ide)
+                        return bool(opi < n_fb and (s_fb[opi] in ">?:;,+-*/%&|^=!.<[(" or re.match(r"^instanceof\b", s_fb[opi:])))
+                    if rc.isalpha() or rc in "_$":
+                        ide = ri
+                        while ide < n_fb and (s_fb[ide].isalnum() or s_fb[ide] in "_$."):
+                            ide += 1
+                        if s_fb[ri:ide] in ("typeof", "void", "await", "new", "delete"):
+                            return True
+                        opi, _ = _fb_skip_ws(ide)
+                        return bool(opi < n_fb and (s_fb[opi] in ">?:;,+-*/%&|^=!.<[(" or re.match(r"^instanceof\b", s_fb[opi:])))
+                    return False
+
+                while i_fb < n_fb:
+                    ch = s_fb[i_fb]
+                    is_ue = is_sc or (is_djs and d_comma)
+                    if ch in ",;|" and pd == 0 and bd == 0 and cd == 0 and h_depth == 0:
+                        is_dh = (sch_l == "data" and (not d_comma) and ch in (",", ";"))
+                        if (not is_dh) and next_url_re.match(s_fb, i_fb + 1):
+                            break
+                        if sch_l == "data" and ch == ",":
+                            d_comma = True
+                            erhs = bool(is_djs)
+                            i_fb += 1
+                            continue
+                        if ch == ";":
+                            kn_s, _ = _fb_skip_ws(i_fb + 1)
+                            erhs = bool(
+                                is_ue
+                                and kn_s < n_fb
+                                and (
+                                    re.match(
+                                        r"^(?:(?:const|let|var|function|async|await|return|throw|void|typeof|delete|new|if|for|while|do|switch|try)\b|[(!~+\-\[{\"'`0-9]|\\[\"'`])",
+                                        s_fb[kn_s:],
+                                    )
+                                    or re.match(
+                                        r"^[a-zA-Z_$][a-zA-Z0-9_$.]*(?:\s|\\[trnbfv]|\\u00[0-9a-fA-F]{2})*(?:[=+\-*/%&|^!<>?:.\(\[\{;]|instanceof\b)",
+                                        s_fb[kn_s:],
+                                    )
+                                )
+                            )
+                        else:
+                            erhs = True if is_ue else False
+                        i_fb += 1
+                        continue
+                    if sch_l == "data" and ch == ",":
+                        d_comma = True
+                    if sch_l == "data" and d_comma and (not wrap_lt) and ch == "<" and i_fb + 1 < n_fb and (s_fb[i_fb + 1].isalpha() or s_fb[i_fb + 1] in "/!?"):
+                        gt_j = _fb_tag_end(s_fb, i_fb)
+                        if gt_j != -1:
+                            itg = s_fb[i_fb + 1:gt_j].strip()
+                            if itg and itg[0] not in "!?":
+                                icl = itg.startswith("/")
+                                scl = itg.endswith("/")
+                                mtn = re.match(r"^/?([a-zA-Z][a-zA-Z0-9:-]*)", itg)
+                                tn = mtn.group(1).lower() if mtn else ""
+                                if icl:
+                                    h_depth = max(0, h_depth - 1)
+                                elif (not scl) and tn and (tn not in void_tags):
+                                    h_depth += 1
+                            i_fb = gt_j + 1
+                            erhs = False
+                            continue
+                    bl = 0
+                    while i_fb + bl < n_fb and s_fb[i_fb + bl] == "\\":
+                        bl += 1
+                    if i_fb + bl < n_fb and s_fb[i_fb + bl] in ('"', "'", "`"):
+                        qc = s_fb[i_fb + bl]
+                        oq = _fb_in_outer_q(s_fb, st, qc, bl)
+                        cj = _fb_find_q(s_fb, i_fb + bl, bl)
+                        in_ds = (sch_l == "data" and d_comma and (pd > 0 or bd > 0 or cd > 0))
+                        if (not oq) or (is_ue and erhs and cj != -1) or ((h_depth > 0 or in_ds) and cj != -1):
+                            if cj != -1:
+                                i_fb = cj + 1
+                                erhs = False
+                                continue
+                            if (not oq) and is_ue and erhs:
+                                i_fb += bl + 1
+                                continue
+                        break
+                    kn, snl = _fb_skip_ws(i_fb)
+                    if kn > i_fb:
+                        if h_depth > 0 or (sch_l == "data" and d_comma and (pd > 0 or bd > 0 or cd > 0)):
+                            i_fb = kn
+                            continue
+                        if is_ue and (
+                            pd > 0 or bd > 0 or cd > 0 or erhs
+                            or (kn < n_fb and (
+                                s_fb[kn] in ("=?:*/%&|^." if snl else "=+?:!~*/%&|^.")
+                                or (s_fb[kn] == "+" and s_fb[kn:kn + 2] != "++")
+                                or (s_fb[kn] == "-" and s_fb[kn:kn + 2] != "--")
+                                or (s_fb[kn] == "<" and not next_url_re.match(s_fb, kn + 1))
+                                or (s_fb[kn] == ">" and ((not wrap_lt) or s_fb[kn:kn + 2] in (">=", ">>") or _fb_inner_lt_gt(kn)))
+                                or bool(re.match(r"^instanceof\b", s_fb[kn:]))
+                            ))
+                        ):
+                            i_fb = kn
+                            continue
+                        break
+                    if ch == "\\":
+                        i_fb += 2 if (i_fb + 1 < n_fb) else 1
+                        erhs = False
+                        continue
+                    if ch in "<>" and pd == 0 and bd == 0 and cd == 0 and h_depth == 0:
+                        if is_ue:
+                            if ch == ">" and i_fb > ce and s_fb[i_fb - 1] == "=":
+                                i_fb += 1
+                                erhs = True
+                                continue
+                            if s_fb[i_fb:i_fb + 3] == ">>>":
+                                i_fb += 3
+                                erhs = True
+                                continue
+                            if s_fb[i_fb:i_fb + 2] in ("<=", ">=", "<<", ">>"):
+                                i_fb += 2
+                                erhs = True
+                                continue
+                            if ch == "<" and not next_url_re.match(s_fb, i_fb + 1):
+                                i_fb += 1
+                                erhs = True
+                                continue
+                            if ch == ">" and ((not wrap_lt) or _fb_inner_lt_gt(i_fb)):
+                                i_fb += 1
+                                erhs = True
+                                continue
+                        break
+                    if ch == "(":
+                        pd += 1; erhs = True; i_fb += 1; continue
+                    if ch == ")":
+                        if pd > 0:
+                            pd -= 1; erhs = False; i_fb += 1; continue
+                        if h_depth > 0:
+                            i_fb += 1; continue
+                        break
+                    if ch == "[":
+                        bd += 1; erhs = True; i_fb += 1; continue
+                    if ch == "]":
+                        if bd > 0:
+                            bd -= 1; erhs = False; i_fb += 1; continue
+                        if h_depth > 0 or ((not is_sc) and i_fb + 1 < n_fb and not s_fb[i_fb + 1].isspace() and s_fb[i_fb + 1] not in "'\"`<>.,;:)]}"):
+                            i_fb += 1; continue
+                        break
+                    if ch == "{":
+                        cd += 1; erhs = True; i_fb += 1; continue
+                    if ch == "}":
+                        if cd > 0:
+                            cd -= 1; erhs = False; i_fb += 1; continue
+                        if h_depth > 0:
+                            i_fb += 1; continue
+                        break
+                    if is_ue and ch in "=+?:!~*/%&|^-":
+                        erhs = not (ch in "+-" and i_fb > ce and s_fb[i_fb - 1] == ch)
+                        i_fb += 1
+                        continue
+                    if is_ue and (ch.isalpha() or ch in "_$"):
+                        ids = i_fb
+                        while i_fb < n_fb and (s_fb[i_fb].isalnum() or s_fb[i_fb] in "_$"):
+                            i_fb += 1
+                        erhs = ((s_fb[ids - 1] if ids > ce else "") != "." and s_fb[ids:i_fb] in js_kw)
+                        continue
+                    erhs = False
+                    i_fb += 1
+                ei = i_fb
+                while ei > ce and s_fb[ei - 1] in ".,;:" and not re.match(r"^(?i:data):[,;]$", s_fb[st:ei]):
+                    ei -= 1
+                out_fb.append(s_fb[pos_fb:st])
+                out_fb.append("<redacted>" if ei > ce else s_fb[st:ce])
+                pos_fb = ei if ei > ce else ce
+            out_fb.append(s_fb[pos_fb:])
+            return "".join(out_fb)
+
+        desc = _fb_redact_opaque(desc)
+        def _fb_red(m_fb: re.Match) -> str:
+            raw_fb = m_fb.group(0)
+            core_fb = raw_fb
+            tail_fb = ""
+            skip_apos = bool(re.match(r"^(?i:javascript|vbscript|data|mailto|tel|sms|about|blob|filesystem|view-source):", raw_fb))
+            while core_fb:
+                if core_fb[-1] in (".,;:" if skip_apos else ".,;:'"):
+                    tail_fb = core_fb[-1] + tail_fb
+                    core_fb = core_fb[:-1]
+                elif core_fb[-1] == ")" and core_fb.count(")") > core_fb.count("("):
+                    tail_fb = ")" + tail_fb
+                    core_fb = core_fb[:-1]
+                elif core_fb[-1] == "]" and core_fb.count("]") > core_fb.count("["):
+                    tail_fb = "]" + tail_fb
+                    core_fb = core_fb[:-1]
+                elif core_fb[-1] == "}" and core_fb.count("}") > core_fb.count("{"):
+                    tail_fb = "}" + tail_fb
+                    core_fb = core_fb[:-1]
+                else:
+                    break
+            return ("<redacted>" + tail_fb) if core_fb else raw_fb
+        desc = re.sub(
+            r"(?:[a-zA-Z][a-zA-Z0-9+.-]*:|//)[^\s\"<>]+"
+            r"|[^\s'\"<>]+@[^\s\"<>]+"
+            r"|(?:localhost|(?:[a-zA-Z0-9-]+[.\u3002\uff0e\uff61])+[a-zA-Z]{2,})[.\u3002\uff0e\uff61]*(?::\d+)?(?:[/?#][^\s\"<>]*)?"
+            r"|\?(?=[^\s\"<>]*=)[^\s\"<>]+",
+            _fb_red,
+            desc,
+        )
+    params = validate_macro_params_manifest(macro.get("params"))
+    raw_steps_m = macro.get("steps")
+    if raw_steps_m is not None and not isinstance(raw_steps_m, list):
+        raise ValueError("Macro 'steps' must be a list")
+    steps_list = validate_macro_steps_list(list(raw_steps_m or []))
+    step_args_list = [strip_macro_auth_flags(dict(s.get("args") or {})) for s in steps_list]
+    bad_ph = find_invalid_macro_placeholders(step_args_list)
+    if bad_ph:
+        raise ValueError(f"Invalid macro placeholder(s): {bad_ph}")
+    step_params = extract_macro_placeholders(step_args_list)
+    all_params = sorted(step_params)
     lines = [
         "#!/usr/bin/env python3",
-        f'"""Exported by agy-cpt-use-mcp.sou (by Sou · https://sou.io.vn) — macro {name!r}: {desc}"""',
+        repr(f"Exported by agy-cpt-use-mcp.sou (by Sou · https://sou.io.vn) — macro {name!r}: {desc}"),
         "import re",
         "import sys",
         f"sys.path.insert(0, {repr(sdir)})",
         "import agy_computer_use_mcp as cu",
         "",
         "def run_macro(params: dict | None = None, step_delay: float = 0.3, confirm: bool = False, force: bool = False) -> list:",
-        "    params = params or {}",
+        "    params = cu.cu_helpers.validate_macro_params_dict(params)",
+        "    confirm = cu._as_bool(confirm, False)",
+        "    force = cu._as_bool(force, False)",
+        f"    for _rp in {repr(all_params)}:",
+        "        if _rp not in params:",
+        "            raise ValueError(f'Missing macro param {_rp!r}')",
         "    hmap, log = {}, []",
+        "    _pre_held = set(cu._HELD_VKS)",
+        "    try:",
     ]
-    for idx, step in enumerate(macro.get("steps") or [], 1):
+    if not steps_list:
+        lines.append("        pass")
+    for idx, step in enumerate(steps_list, 1):
         tool = str(step.get("tool") or "")
-        args = dict(step.get("args") or {})
+        args = step_args_list[idx - 1]
         win = step.get("win")
         rel = step.get("rel")
         rel2 = step.get("rel2")
-        lines.append(f"    # Step {idx}: {tool}")
-        lines.append(f"    args = {{k: cu._fill(v, params) for k, v in {repr(args)}.items()}}")
+        lines.append(f"        # Step {idx}: {tool}")
+        lines.append(f"        args = cu.cu_helpers.strip_macro_auth_flags({{k: cu._fill(v, params) for k, v in {repr(args)}.items()}})")
         if win:
-            lines.append(f"    hwnd = cu._find_macro_window({repr(win)}, hmap, 10.0)")
-            lines.append("    if hwnd:")
-            lines.append("        args['hwnd'] = hwnd")
+            lines.append(f"        hwnd = cu._find_macro_window({repr(win)}, hmap, 10.0)")
+            lines.append("        if not hwnd:")
+            lines.append(f"            raise RuntimeError('Step {idx} ({tool}): target window not found')")
+            if tool == "focus_window":
+                lines.append("        args = {'hwnd': hwnd}")
+            else:
+                lines.append("        args['hwnd'] = hwnd")
             if rel:
                 lines.append("        w = cu._window_info(hwnd)")
                 if tool == "drag" and rel2:
@@ -1657,23 +2792,47 @@ def macro_to_python(macro_or_path: dict | str | Path, scripts_dir: Path | str | 
                 else:
                     lines.append(f"        args.update(x=w['x'] + {int(rel[0])}, y=w['y'] + {int(rel[1])})")
         if tool in ("hotkey", "key_event"):
-            lines.append("    if confirm: args['confirm'] = True")
-        if tool != "focus_window":
-            lines.append("    if force: args['force'] = True")
-        lines.append(f"    res = cu.handle_tool_call({repr(tool)}, args)")
-        lines.append("    if res.get('isError'):")
-        lines.append(f"        raise RuntimeError(f'Step {idx} ({tool}) failed: ' + str(res))")
+            lines.append("        if confirm: args['confirm'] = True")
+        lines.append(f"        if force and cu._tool_accepts_force({repr(tool)}): args['force'] = True")
+        lines.append(f"        res = cu.handle_tool_call({repr(tool)}, args)")
+        lines.append("        if res.get('isError'):")
+        lines.append("            _err_txt = ((res.get('content') or [{}])[0]).get('text', '')")
+        lines.append("            if isinstance(_err_txt, str) and _err_txt.startswith('AbortedError:'):")
+        lines.append("                raise cu.AbortedError(_err_txt)")
+        lines.append(f"            raise RuntimeError(f'Step {idx} ({tool}) failed: ' + (_err_txt or str(res)))")
+        if tool == "focus_window":
+            lines.append("        _fw_txt = ((res.get('content') or [{}])[0]).get('text', '')")
+            lines.append("        if isinstance(_fw_txt, str) and _fw_txt.startswith(('Could not bring HWND', 'No open window', 'Provide either')):")
+            lines.append(f"            raise RuntimeError(f'Step {idx} (focus_window) failed: ' + _fw_txt)")
+            lines.append("        _fw_h = args.get('hwnd')")
+            lines.append("        if _fw_h and str(args.get('state') or '').strip().lower() not in ('minimized', 'minimize'):")
+            lines.append("            _act_fg = cu._root(int(cu.u32.GetForegroundWindow() or 0))")
+            lines.append("            _exp_fg = cu._root(int(_fw_h))")
+            lines.append("            if _act_fg != _exp_fg:")
+            lines.append(f"                raise RuntimeError(f'Step {idx} (focus_window) failed: Focus verification failed: expected HWND {{_exp_fg}}, foreground is HWND {{_act_fg}}')")
         if tool == "launch_app" and step.get("launched"):
-            lines.append("    txt_out = ((res.get('content') or [{}])[0]).get('text', '')")
-            lines.append("    m_h = re.search(r'HWND (\\d+)', txt_out)")
-            lines.append(f"    if m_h: hmap[{repr(step['launched'])}] = int(m_h.group(1))")
-        lines.append("    log.append(res)")
-        lines.append("    cu._sleep(step_delay)")
+            lines.append("        txt_out = ((res.get('content') or [{}])[0]).get('text', '')")
+            lines.append("        m_h = re.search(r'HWND (\\d+)', txt_out)")
+            lines.append(f"        if m_h: hmap[{repr(step['launched'])}] = int(m_h.group(1))")
+        lines.append("        log.append(res)")
+        lines.append("        cu._sleep(max(0.0, min(float(step_delay), 5.0)))")
     lines.extend([
+        "    except BaseException as _exc:",
+        "        if isinstance(_exc, (cu.AbortedError, KeyboardInterrupt)):",
+        "            cu._release_held_keys()",
+        "        else:",
+        "            cu._release_vks([v for v in cu._HELD_VKS if v not in _pre_held])",
+        "        raise",
+        "    finally:",
+        "        if cu._HELD_VKS:",
+        "            cu._release_vks([v for v in cu._HELD_VKS if v not in _pre_held])",
+        "    _stuck = [v for v in cu._HELD_VKS if v not in _pre_held]",
+        "    if _stuck:",
+        "        raise RuntimeError(f'Key release cleanup failed: held VK(s) {_stuck} remained down')",
         "    return log",
         "",
         "if __name__ == '__main__':",
-        f"    # Required params: {params}",
+        f"    # Required params: {all_params}",
         "    run_macro({})",
     ])
     return "\n".join(lines) + "\n"

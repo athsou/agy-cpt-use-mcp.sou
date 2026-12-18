@@ -226,6 +226,7 @@ class TestComputerUseUpgrades(unittest.TestCase):
             "cb_call": cu._cb_call,
             "user_presence": cu._user_presence,
             "sleep": cu._sleep,
+            "ab_state": cu._ab_state,
         }
         b64_img = self._make_png_b64()
         agent_tab = {
@@ -253,7 +254,7 @@ class TestComputerUseUpgrades(unittest.TestCase):
             "incognito": False, "isAgentWindow": True, "attached": True,
         }
         tab_list = [[agent_tab, auth_tab, email_tab, chat_tab]]
-        counts = {"tabs": 0, "user_presence": 0, "ab_state": 0, "activate": 0, "dialog": 0}
+        counts = {"tabs": 0, "user_presence": 0, "ab_state": 0, "ab_state_fn": 0, "activate": 0, "dialog": 0}
         sleeps = []
 
         def _fake_cb(op, timeout=20.0, **kw):
@@ -299,6 +300,10 @@ class TestComputerUseUpgrades(unittest.TestCase):
             cu._cb_call = _fake_cb
             cu._user_presence = lambda: counts.__setitem__("user_presence", counts["user_presence"] + 1) or {"fg_proc": "", "idle_ms": 9999}
             cu._sleep = lambda s: sleeps.append(s)
+            def _spy_ab_state(ctx, t):
+                counts["ab_state_fn"] += 1
+                return orig["ab_state"](ctx, t)
+            cu._ab_state = _spy_ab_state
 
             res = cu.app_browser("batch", tab_id=56, steps=json.dumps([
                 {"action": "snapshot"},
@@ -320,9 +325,10 @@ class TestComputerUseUpgrades(unittest.TestCase):
             self.assertIn("4. dialog: Handled JS dialog", txt)
             self.assertEqual(counts["activate"], 1)
             self.assertEqual(counts["dialog"], 1)
-            self.assertEqual(counts["tabs"], 2)  # 1x _ab_pick_by_id + 1x quick click popup check
+            self.assertEqual(counts["tabs"], 3)  # 1x _ab_pick_by_id + 1x fresh pre-click snapshot + 1x quick click popup check
             self.assertEqual(counts["user_presence"], 0)
-            self.assertEqual(counts["ab_state"], 1)
+            self.assertEqual(counts["ab_state_fn"], 1)  # _ab_state formatted once at end of batch
+            self.assertEqual(counts["ab_state"], 7)  # 1x final _ab_state + 1x post-_ab_prep guard probe + 5x v6.6.0 post-eval/dialog/click guard URL probes (steps 3,4,5,6,8)
             # Inside batch, click uses quick=True (0.02s) + _ab_wait_load (0.05s) + wait(ms=10) (0.01s)
             self.assertLessEqual(sum(sleeps), 0.15)
 
@@ -338,6 +344,7 @@ class TestComputerUseUpgrades(unittest.TestCase):
             cu._cb_call = orig["cb_call"]
             cu._user_presence = orig["user_presence"]
             cu._sleep = orig["sleep"]
+            cu._ab_state = orig["ab_state"]
             cu._AB_CTX["chrome"] = cu._new_browser_ctx()
 
     def test_v640_click_latency_minimized_restore_and_cdp_batch_readonly(self):
@@ -345,6 +352,7 @@ class TestComputerUseUpgrades(unittest.TestCase):
             "cb_call": cu._cb_call,
             "user_presence": cu._user_presence,
             "sleep": cu._sleep,
+            "ab_state": cu._ab_state,
         }
         b64_img = self._make_png_b64()
         cb_calls = []
@@ -924,7 +932,7 @@ vm.runInNewContext(code, sandbox);
         repo_root = Path(__file__).resolve().parent.parent
         pyproject = tomllib.loads((repo_root / "pyproject.toml").read_text(encoding="utf-8"))
         st = pyproject.get("tool", {}).get("setuptools", {})
-        self.assertEqual(pyproject.get("project", {}).get("version"), "6.5.1")
+        self.assertEqual(pyproject.get("project", {}).get("version"), "6.6.0")
         self.assertEqual(st.get("package-dir"), {"": "src"})
         self.assertIn("agy_computer_use_mcp", st.get("py-modules", []))
         self.assertIn("cu_helpers", st.get("py-modules", []))
@@ -951,7 +959,7 @@ vm.runInNewContext(code, sandbox);
             sys.prefix = orig_prefix
 
     def test_sou_brand_identity_and_bridge_version_preserved(self):
-        self.assertEqual(cu.SERVER_VERSION, "6.5.1")
+        self.assertEqual(cu.SERVER_VERSION, "6.6.0")
 
         # 1) CLI --version/--about banner and MCP initialize serverInfo preserve .sou identity
         ver_proc = subprocess.run(
@@ -959,7 +967,7 @@ vm.runInNewContext(code, sandbox);
             capture_output=True, text=True, encoding="utf-8", timeout=10,
         )
         self.assertEqual(ver_proc.returncode, 0)
-        self.assertIn("agy-cpt-use-mcp.sou v6.5.1", ver_proc.stdout)
+        self.assertIn("agy-cpt-use-mcp.sou v6.6.0", ver_proc.stdout)
         self.assertIn("https://sou.io.vn", ver_proc.stdout)
         self.assertIn("@athsou", ver_proc.stdout)
 
@@ -970,7 +978,7 @@ vm.runInNewContext(code, sandbox);
             cu._handle_message({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
         finally:
             cu._write = orig_write
-        self.assertEqual(replies[0]["result"]["serverInfo"], {"name": "agy-cpt-use-mcp.sou", "version": "6.5.1"})
+        self.assertEqual(replies[0]["result"]["serverInfo"], {"name": "agy-cpt-use-mcp.sou", "version": "6.6.0"})
 
         # 2) Overlay capsule keeps "· .sou" brand mark
         ov_src = (SCRIPTS_DIR / "agy_screen_overlay.py").read_text(encoding="utf-8")
